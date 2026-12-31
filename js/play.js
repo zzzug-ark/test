@@ -45,11 +45,11 @@ function keyIcon(c, x, y, s, k, on) {
 
 const Play = (() => {
   const GRAV = 1700, JUMP = 700;
-  let L, P1, B, beat, x, speed, camX, W, hard, S, shots, bad, pops, dawn, held, dist, shake, cos, wonT, bps, slow, keyGlow, hintNow, best, save;
+  let L, P1, B, beat, x, speed, camX, W, hard, S, shots, bad, pops, dawn, held, dist, shake, costume, wonT, bps, slow, keyGlow, hintNow;
 
   /* ---------- 시작 / 이어하기 ---------- */
   function start(idx, o) {
-    hard = o.hard; cos = o.cos; L = buildLevel(idx, hard);
+    hard = o.hard; costume = o.cos; L = buildLevel(idx, hard);
     S = { notes: 0, friends: new Map(), clefs: [0, 0, 0], falls: 0, noteLog: [], combo: 0, best: 0, cp: 0 };
     if (o.clefs) S.old = o.clefs;
     begin(0);
@@ -345,7 +345,7 @@ const Play = (() => {
     txt(c, s, L0 + w / 2, y - h / 2 + 1, size, OL, { sw: 0 });
   }
   function dore(c, t) {
-    const p = P1, o = { t, ph: p.ph, vy: p.vy, atk: p.atk, mood: p.mood === 'open' && (S.combo > 30 || held.B) ? 'happy' : p.mood, cos, air: !p.ground, glow: p.charge > .15 ? Math.min(1, p.charge / .6) : 0 };
+    const p = P1, o = { t, ph: p.ph, vy: p.vy, atk: p.atk, mood: p.mood === 'open' && (S.combo > 30 || held.B) ? 'happy' : p.mood, cos: costume, air: !p.ground, glow: p.charge > .15 ? Math.min(1, p.charge / .6) : 0 };
     if (p.inv > 0 && p.mode === 'run' && Math.floor(t * 14) % 2 && p.moodT <= 0) c.globalAlpha = .45;
     if (p.mode === 'fever') {
       for (let i = 0; i < 5; i++) { c.strokeStyle = NOTE_COLORS[[0, 3, 5, 8, 10][i]]; c.lineWidth = 6; c.lineCap = 'round'; c.beginPath(); for (let k = 0; k < 12; k++) c[k ? 'lineTo' : 'moveTo'](x - 60 - k * 24, p.y - 52 + i * 11 + sin(t * 8 - k * .55) * k * 1.6); c.stroke(); }
