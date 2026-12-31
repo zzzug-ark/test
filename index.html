@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>도레의 달빛 피아노</title>
+<meta name="claude:search" content="두 개의 버튼(점프, 음악)만으로 즐기는 2D 횡스크롤 액션 게임. 꼬마 드라큘라 피아니스트 도레가 커다란 피아노 건반 위를 달리며 색깔 음표를 모으면 진짜 멜로디가 연주되고, 뿔난 밤의 친구들은 음악을 듣고 합창단이 된다. 아기자기한 동화풍 그림의 어린이 리듬 플랫포머로, 무대 3개와 대장, 음악회가 있다.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#2a1a3a">
+<style>
+@font-face{font-family:Jua;src:url(fonts/jua.woff2) format("woff2");font-display:block}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:#2a1a3a;color:#fffaf0;color-scheme:dark;font:18px/1.4 Jua,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;overflow:hidden;overscroll-behavior:none;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;touch-action:none}
+#app{position:relative;height:100%;display:grid;place-items:center;overflow:hidden}
+canvas{display:block;touch-action:none;outline:none}
+button{font:inherit;touch-action:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:focus-visible{outline:4px solid #ffd24a;outline-offset:2px}
+
+/* 두 개의 조작 버튼 = 흰 건반과 검은 건반 */
+.key{position:absolute;bottom:max(10px,env(safe-area-inset-bottom));width:clamp(92px,15vw,168px);height:clamp(76px,19vh,132px);padding:0;border:4px solid #2a1a3a;border-radius:10px 10px 22px 22px;
+  display:grid;align-content:center;justify-items:center;gap:2px;font-size:clamp(17px,2.6vh,24px);line-height:1}
+.key svg{width:clamp(32px,8vh,58px);height:auto;overflow:visible}
+.key small{font-size:13px;opacity:.72}
+#keyA{left:max(12px,env(safe-area-inset-left));background:#fffaf0;color:#2a1a3a;box-shadow:inset 0 -12px 0 #dccbe0,0 5px 0 #2a1a3a}
+#keyB{right:max(12px,env(safe-area-inset-right));background:#43305f;color:#fffaf0;box-shadow:inset 0 -12px 0 #33234b,inset 0 5px 0 #6d5290,0 5px 0 #2a1a3a}
+.key.on{transform:translateY(6px)}
+#keyA.on{background:#ffdc4a;box-shadow:inset 0 -5px 0 #e9b53a}
+#keyB.on{background:#e8506c;box-shadow:inset 0 -5px 0 #b8354d}
+
+#tools{position:absolute;top:max(10px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));display:flex;gap:8px}
+#tools button{width:46px;height:46px;padding:0;border:3px solid #2a1a3a;border-radius:15px;background:#fffaf0;display:grid;place-items:center;box-shadow:0 3px 0 #2a1a3a}
+#tools button:active{transform:translateY(3px);box-shadow:none}
+#tools svg{width:24px;height:24px}
+@media(hover:none){.key small{display:none}}
+[hidden]{display:none!important}
+
+/* 세로 화면: 위는 무대, 아래는 커다란 건반 두 개 */
+#app.tall{grid-template-rows:auto 1fr;place-items:start center}
+.tall canvas{border-bottom:7px solid #d4495e}
+.tall .key{width:calc(50% - 14px);height:auto;top:calc(var(--stage) + 71px);bottom:max(18px,env(safe-area-inset-bottom));border-radius:0 0 28px 28px;border-top:0;font-size:26px;gap:10px;align-content:end;padding-bottom:clamp(28px,9vh,90px)}
+.tall .key svg{width:76px}
+.tall #tools{top:calc(var(--stage) + 7px);left:0;right:0;height:64px;padding:0 14px;align-items:center;background:#43305f;border-bottom:4px solid #2a1a3a}
+.tall #tools::before{content:"도레의 달빛 피아노";flex:1;font-size:21px;color:#ffe6b8}
+.tall #keyA{left:10px}.tall #keyB{right:10px}
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="game" width="960" height="540" tabindex="0" role="img" aria-label="도레의 달빛 피아노 게임 화면. 스페이스 또는 Z 키로 점프, X 또는 엔터 키로 음악을 연주합니다.">이 게임에는 캔버스를 지원하는 브라우저가 필요해요.</canvas>
+  <div id="tools">
+    <button id="bPause" type="button" aria-label="잠깐 멈추기" hidden><svg viewBox="0 0 24 24" fill="#2a1a3a"><rect x="5" y="4" width="5" height="16" rx="2"/><rect x="14" y="4" width="5" height="16" rx="2"/></svg></button>
+    <button id="bMute" type="button" aria-label="소리 끄기" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="#2a1a3a" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z" fill="#2a1a3a"/><path class="snd" d="M17 9.5 Q19 12 17 14.5 M20 7 Q24 12 20 17"/><path class="off" d="M17 9.5 L22 14.5 M22 9.5 L17 14.5" hidden/></svg></button>
+  </div>
+  <button class="key" id="keyA" type="button"><svg viewBox="0 0 48 40" aria-hidden="true"></svg><span>시작</span><small>스페이스</small></button>
+  <button class="key" id="keyB" type="button"><svg viewBox="0 0 48 40" aria-hidden="true"></svg><span>다음</span><small>X</small></button>
+</div>
+<script src="js/songs.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/art.js"></script>
+<script src="js/scenes.js"></script>
+<script src="js/stages.js"></script>
+<script src="js/play.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
