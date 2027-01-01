@@ -94,17 +94,18 @@ const Game = (() => {
   };
 
   /* ---------- 이야기 ---------- */
-  const STORY = ['꼬마 드라큘라 도레는\n피아노를 제일 좋아해요.', '음악회 날 밤, 알람시계 대왕이 따르르릉!\n깜짝 놀란 음표들이 모두 달아났어요.', '음악이 사라지자\n밤의 친구들도 뿔이 나 버렸어요.', '음표를 먹으면 그 음이 울려요.\n높은 음은 위 칸에! 곡을 되찾아 주세요.'];
+  const STORY = ['꼬마 드라큘라 도레는\n피아노를 제일 좋아해요.', '음악회 날 밤, 심술 대장 아홉이 나타나\n노래를 한 곡씩 망쳐 버렸어요!', '음악이 사라지자\n밤의 친구들도 뿔이 나 버렸어요.', '음표를 먹으면 그 음이 울려요.\n범인을 찾아 노래를 되찾아 주세요!'];
   SCENES.story = {
     enter() { this.i = 0; this.s = 0; labels('다음', 'next', '건너뛰기', 'ok'); },
-    A() { if (this.i < 3) { this.i++; this.s = 0; this.i === 1 ? Snd.fx.ring() : Snd.fx.ui([72, 76, 79, 84][this.i]); } else this.B(); },
+    A() { if (this.i < 3) { this.i++; this.s = 0; this.i === 1 ? Snd.fx.doom() : Snd.fx.ui([72, 76, 79, 84][this.i]); } else this.B(); },
     B() { save.seen = 1; store(); Snd.fx.ui(84); go('map'); },
     update(dt) { this.s += dt; },
     draw(t) {
       const i = this.i, X = W / 2, s = this.s; Scenes.sky(c, i === 1 ? 2 : 0, W, i === 1 ? .5 : 0, t);
       c.fillStyle = i === 1 ? '#8d7bb8' : '#4d7a99'; c.beginPath(); c.ellipse(X, 470, W * .75, 120, 0, 0, TAU); c.fill();
       if (i === 0) { Scenes.moon(c, X + 230, 120, 58, 1, t); at(c, X - 40, 372, 1.7, c => Art.piano(c, t, { wings: 0, play: 1 })); c.save(); c.translate(X + 158, 388); c.scale(-1.7, 1.7); Art.dore(c, { t, ph: 0, run: 0, vy: 0, atk: (t * 2 % 1), cos: save.cos, mood: 'happy' }); c.restore(); for (let k = 0; k < 7; k++) { const q = (t * .3 + k / 7) % 1; c.globalAlpha = sin(q * Math.PI); drawNote(c, X + 60 - k * 24 + sin(q * 6 + k) * 30, 270 - q * 190, [0, 2, 4, 5, 7, 9, 11][k], .95); } c.globalAlpha = 1; }
-      if (i === 1) { at(c, X, 372, 1.35 * (1 + sin(t * 30) * .012), c => Art.bossClock(c, t, 'grumpy')); for (let k = 0; k < 16; k++) { const a = k / 16 * TAU, r = 120 + ((s * 210 + k * 47) % 420); drawNote(c, X + cos(a) * r * 1.2, 230 + sin(a) * r * .8, k * 5 % 12, .95, sin(t * 9 + k) * .4); } for (const d of [-1, 1]) txt(c, '따르릉!', X + d * 215, 120 + sin(t * 20 + d) * 5, 44, '#ffdc4a'); }
+      if (i === 1) { for (let k = 0; k < 16; k++) { const a = k / 16 * TAU, r = 120 + ((s * 210 + k * 47) % 420); drawNote(c, X + cos(a) * r * 1.2, 190 + sin(a) * r * .7, k * 5 % 12, .95, sin(t * 9 + k) * .4); }
+        [[0, 1, 2, 3], [4, 5, 6, 7, 8]].forEach((r, q) => r.forEach((b, k) => { at(c, X + (k - (r.length - 1) / 2) * (q ? 148 : 156), (q ? 382 : 236) - Math.abs(sin(t * 3.2 + b)) * 7, q ? .8 : .7, c => Art[BOSSES[b].art](c, t + b, 'grumpy')); LW = 3.4; })); }
       if (i === 2) { Scenes.moon(c, X + 260, 110, 50, 0, t); ['garlic', 'ghost', 'pumpkin', 'book', 'clock', 'ink'].forEach((n, k) => at(c, X + (k - 2.5) * 112, 374 - (k % 2) * 14 - Math.abs(sin(t * 3 + k)) * 6, 1.6, c => Art[n](c, t, 'grumpy', k))); }
       if (i === 3) { Scenes.moon(c, X - 230, 120, 56, .5, t); at(c, X, 386, 2.5, c => Art.dore(c, { t, ph: 0, run: 0, vy: 0, atk: Math.max(0, 1 - (t * 1.4 % 1) * 1.6), cos: save.cos, mood: 'happy' })); for (let k = 0; k < 8; k++) { const q = (t * .4 + k / 8) % 1; c.globalAlpha = Math.min(1, (1 - q) * 3); drawNote(c, X + 90 + q * 340, 300 - sin(q * 5 + k) * 36 - k * 8, [0, 2, 4, 5, 7, 9, 11, 0][k], .8 + q * .5); } c.globalAlpha = 1; }
       P(c, '#fffaf0', c => rr(c, X - 300, 396, 600, 104, 26), 4.5); txt(c, STORY[i], X, 449, 30, OL, { sw: 0 });
@@ -128,7 +129,7 @@ const Game = (() => {
       c.save(); c.beginPath(); rr(c, x0 + 9, y - 44, a, 88, 13); c.fillStyle = ['#5a7db5', '#a95d68', '#8a78bd'][wd]; c.fill(); c.clip();
       c.fillStyle = 'rgba(255,240,196,.5)'; c.beginPath(); c.arc(x0 + 82, y - 28, 12, 0, TAU); c.fill(); c.fillStyle = ['#3f7284', '#6e3b4c', '#5a5190'][wd]; c.beginPath(); c.ellipse(x0 + 9 + a / 2, y + 48, 76, 24, 0, 0, TAU); c.fill();
       c.globalAlpha = lock ? .4 : 1; const mood = save.stars[i] ? 'happy' : 'grumpy';
-      if (s.boss) { at(c, x0 + 9 + a / 2, y + 38, .42, c => Art[WORLDS[wd].bossArt](c, on ? t : 0, mood)); LW = 3.4; } else [WORLDS[wd].foes.a[0], WORLDS[wd].foes[i % 3 ? 'air' : 'b']].forEach((n, k) => at(c, x0 + 9 + a * (.27 + k * .46), y + 34, slim ? .72 : .84, c => Art[n](c, on ? t : 0, mood, k)));
+      at(c, x0 + 9 + a / 2, y + 38, slim ? .38 : .42, c => Art[s.boss.art](c, on ? t : 0, mood)); LW = 3.4;      // 이 노래를 망친 범인
       c.globalAlpha = 1; c.restore(); P(c, null, c => rr(c, x0 + 9, y - 44, a, 88, 13), 3.2);
       if (lock) { P(c, '#ffd24a', c => rr(c, x0 + a / 2 - 9, y - 12, 36, 30, 7), 3.6); P(c, null, c => { c.arc(x0 + 9 + a / 2, y - 13, 11, Math.PI, 0); }, 5.5); }
       const L0 = x0 + a + 18, tw = w - a - 28; let fs = 27; c.font = `${fs}px Jua, sans-serif`; fs = Math.min(fs, fs * tw / c.measureText(s.song.title).width); txt(c, s.song.title, L0, y - 29, fs, OL, { sw: 0, align: 'left' });
@@ -199,7 +200,7 @@ const Game = (() => {
     draw(t) {
       const i = this.world, boss = this.L.def.boss; Scenes.hall(c, W, t, i); const beat = Math.max(0, mb), hop = k => Math.abs(sin(beat * Math.PI / (song.bar === 3 ? 1.5 : 1) + (k % 2) * 1.57)) * 9 + this.jump * Math.abs(sin(t * 14 + k)) * 22;
       const rows = [[262, .84], [324, .9], [388, .96]], per = 11, sp = Math.min(70, (W - 230) / per), X0 = W * .54, px = Math.max(gut + 96, W * .27);
-      if (boss) { at(c, X0, 236 - hop(1) * .5, .78, c => Art[WORLDS[i].bossArt](c, t, i === 2 ? 'sleep' : 'happy')); LW = 3.4; }
+      at(c, X0, 236 - hop(1) * .5, .78, c => Art[boss.art](c, t, this.L.idx === 8 ? 'sleep' : 'happy')); LW = 3.4;
       rows.forEach(([y, s], r) => {
         P(c, ['#a86b9c', '#c27f8f', '#dc9b83'][r], c => rr(c, X0 - sp * per / 2 - 14 - r * 16, y - 3, sp * per + 28 + r * 32, 66, [10, 10, 0, 0]), 3.4);
         const list = this.fr.filter((_, k) => k % 3 === 2 - r); list.forEach((n, k) => at(c, X0 + (k - (list.length - 1) / 2) * sp, y - (n === 'book' || n === 'sunny' ? 10 : 0) - hop(k + r), s, c => Art[n](c, t, this.sing > .1 && !this.done ? 'sing' : 'happy', k + r), sin(beat * Math.PI / 2 + k) * .06));

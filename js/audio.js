@@ -46,7 +46,7 @@ const Snd = (() => {
 
   function build(c) {
     ctx = c;
-    master = ctx.createGain(); master.gain.value = muted ? 0 : .62;
+    master = ctx.createGain(); master.gain.value = muted ? 0 : .58;
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -14; comp.ratio.value = 4; comp.attack.value = .004; comp.release.value = .18;
     master.connect(comp); comp.connect(ctx.destination);
@@ -106,6 +106,9 @@ const Snd = (() => {
     lead(m, t, d) {                       // 먹은 음표의 소리: 또렷한 피아노에 오르골을 살짝
       I.piano(m, t, .76, d, musicBus); I.piano(m + 12, t, .12, d * .6, musicBus); I.bell(m + 12, t, .085, .2, musicBus);
     },
+    gloom(m, t, d, k) {                   // 대장전에서 먹은 음: 낮고 먹먹한 피아노에 한숨 같은 목소리. 기분(k)이 풀릴수록 밝아진다
+      I.piano(m, t, .5 + k * .2, d, musicBus); I.piano(m - 12, t, .42 - k * .22, d * 1.3, musicBus); I.choir(m - 12, t, .05 * (1 - k), d * 1.2, musicBus); if (k > .5) I.bell(m + 12, t, .07 * k, .2, musicBus);
+    },
     pad(m, t, v, d, bus) {                // 반주용 부드러운 현악기
       const g = ctx.createGain(), f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 620; f.Q.value = .4;
       g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(v, t + .09); g.gain.setValueAtTime(v, t + Math.max(.1, d - .1)); g.gain.linearRampToValueAtTime(.0001, t + d + .15);
@@ -150,6 +153,8 @@ const Snd = (() => {
   const safe = fn => (...a) => { if (ok()) fn(...a); };
   const arp = (ms, gap, v, inst = 'bell', d = .2) => ms.forEach((m, i) => I[inst](m, now() + i * gap, v, d, sfxBus));
 
+  const duck = (v, d) => { const g = musicBus.gain, t = now(); g.cancelScheduledValues(t); g.setTargetAtTime(.9 * v, t, .012); g.setTargetAtTime(.9, t + d * .5, d * .25); };   // 잠깐 음악을 낮춰 효과음이 또렷하게
+
   const fx = {
     jump: safe(() => { const t = now(), g = env(t, .004, .13, .16), o = osc('sine', 330, t, .2, g); o.frequency.exponentialRampToValueAtTime(720, t + .12); g.connect(sfxBus); }),
     flap: safe(() => { const t = now(); hiss(t, .1, .22, 'bandpass', 900, .8); hiss(t + .09, .1, .16, 'bandpass', 700, .8); }),
@@ -157,10 +162,13 @@ const Snd = (() => {
     shoot: safe(() => { const t = now(); hiss(t, .035, .3, 'bandpass', 2400, 3); hiss(t + .045, .05, .22, 'bandpass', 3000, 3); }),
     charged: safe(() => arp([84, 88, 91], .04, .07)),
     chord: safe(ms => { D.cym(now(), .1); ms.forEach((m, i) => I.piano(m, now() + i * .014, .3, .5, sfxBus)); }),
-    friend: safe(() => { const t = now(), g = env(t, .004, .11, .12), o = osc('sine', 620, t, .2, g); o.frequency.exponentialRampToValueAtTime(1500, t + .11); g.connect(sfxBus); hiss(t, .1, .05, 'highpass', 6500, .6); }),
+    pick: safe((m, t, n) => { hiss(t, .05, .05 + Math.min(.05, n * .002), 'highpass', 8200, .7); const g = env(t, .002, .045, .16); osc('sine', hz(m + 24), t, .2, g); g.connect(sfxBus); }),      // 음표를 먹을 때 반짝: 그 음의 두 옥타브 위라 가락을 흐리지 않는다
+    friend: safe((ms = [84, 88, 91]) => { const t = now(), g = env(t, .003, .3, .13), o = osc('sine', 210, t, .18, g); o.frequency.exponentialRampToValueAtTime(70, t + .1); g.connect(sfxBus); const g2 = env(t, .004, .16, .13), o2 = osc('sine', 620, t, .2, g2); o2.frequency.exponentialRampToValueAtTime(1700, t + .12); g2.connect(sfxBus); hiss(t, .12, .12, 'highpass', 5200, .6); arp(ms, .045, .075); }),
+    toss: safe(high => { const t = now(), f = hiss(t, .28, .2, 'bandpass', high ? 1600 : 700, 1.4); f.frequency.linearRampToValueAtTime(high ? 3200 : 1500, t + .24); const g = env(t, .01, .12, .22), o = osc('triangle', high ? 420 : 240, t, .3, g); o.frequency.exponentialRampToValueAtTime(high ? 800 : 130, t + .22); g.connect(sfxBus); }),
+    doom: safe(() => { const t = now(); duck(.25, 1.2); for (let i = 0; i < 9; i++) { const g = env(t + i * .07, .003, .1 + i * .03, .3), o = osc('sine', 74, t + i * .07, .4, g); o.frequency.exponentialRampToValueAtTime(48, t + i * .07 + .1); g.connect(sfxBus); } for (const m of [36, 42, 48, 51]) I.piano(m, t + .66, .4, 1.4, sfxBus); const g = env(t, .3, .09, .9), o = osc('sawtooth', 310, t, 1.3, g); o.frequency.exponentialRampToValueAtTime(70, t + 1.2); g.connect(sfxBus); hiss(t + .66, .9, .16, 'lowpass', 500, .6); }),
     poke: safe(() => { const t = now(), g = env(t, .003, .12, .1), o = osc('triangle', 520, t, .14, g); o.frequency.exponentialRampToValueAtTime(880, t + .06); g.connect(sfxBus); }),
     stomp: safe(() => { const t = now(), g = env(t, .003, .26, .2), o = osc('triangle', 200, t, .26, g); o.frequency.exponentialRampToValueAtTime(620, t + .16); g.connect(sfxBus); }),
-    hurt: safe(() => { for (const m of [40, 41, 46]) I.piano(m, now(), .32, .2, sfxBus); const t = now() + .05, g = env(t, .01, .1, .3), o = osc('triangle', 500, t, .36, g); o.frequency.exponentialRampToValueAtTime(190, t + .3); g.connect(sfxBus); }),
+    hurt: safe(() => { const t = now(); duck(.35, .45); for (const m of [40, 41, 46, 47]) I.piano(m, t, .4, .25, sfxBus); const g0 = env(t, .002, .5, .2), o0 = osc('sine', 170, t, .26, g0); o0.frequency.exponentialRampToValueAtTime(42, t + .15); g0.connect(sfxBus); hiss(t, .12, .3, 'bandpass', 900, .7); const g = env(t + .05, .01, .17, .34), o = osc('triangle', 640, t + .05, .42, g); o.frequency.exponentialRampToValueAtTime(150, t + .36); g.connect(sfxBus); }),
     heart: safe(() => arp([76, 79, 84, 88], .07, .15)),
     clef: safe(() => arp([72, 76, 79, 84, 88, 91, 96], .06, .15)),
     fever: safe(() => { const w = [0, 2, 4, 5, 7, 9, 11]; for (let i = 0; i < 24; i++) I.piano(60 + 12 * (i / 7 | 0) + w[i % 7], now() + i * .026, .2 + i * .006, .15, sfxBus); }),
@@ -179,7 +187,7 @@ const Snd = (() => {
     init, fx, I, D, ok, _build: build,
     get ctx() { return ctx; }, get music() { return musicBus; },
     get muted() { return muted; },
-    setMuted(v) { muted = v; if (ctx) master.gain.setTargetAtTime(v ? 0 : .62, ctx.currentTime, .02); },
+    setMuted(v) { muted = v; if (ctx) master.gain.setTargetAtTime(v ? 0 : .58, ctx.currentTime, .02); },
     suspend() { if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {}); },
     resume() { if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {}); },
   };
@@ -235,6 +243,9 @@ const Music = (() => {
       if (k % 2 === 0) { bass(.38, k ? 2 : 0); D.kick(t, .32); } else { chop(.12); D.snare(t, hot ? .12 : .08); } if (k === 0) hold(2, .02); D.hat(t, .03); if (hot && k === 2) D.clap(t, .08);
     } else if (sb === 'turk') {                             // 터키 행진곡: 큰북과 방울
       if (k === 0) { bass(.4); D.kick(t, .4); D.cym(t, hot ? .07 : .04); } else chop(k === 2 ? .12 : .08); if (k === 2) D.snare(t, .1); D.hat(t, k % 2 ? .05 : .03);
+    } else if (sb === 'gloom') {                           // 대장이 망쳐 놓은 노래: 심장 소리, 낮은 현과 한숨. 기분이 풀리면 박자가 살아난다
+      if (k === 0 || k === 1) D.kick(t, k ? .2 : .34); if (k === 0) { c && D.timp(t, pre ? .3 : .2, low(c, 33)); D.cym(t, .012); }
+      if (!pre) { if (k === 0) { bass(.36); hold(song.bar, .05); c && choir(low(c, 45, 1), t, .03, song.bar * spb, bus); } else if (k % 2 === 0) c && pizz(low(c, 45, (k >> 1) % 3), t, .09, .2, bus); if (heat) { D.hat(t, k % 2 ? .035 : .02); if (k % 4 === 2) D.snare(t, .05); } }
     } else if (sb === 'lull') {
       if (k === 0) piano(low(c, 41), t, .2, spb * 2.5, bus); if (k === 2 || k === 4) for (const i of [1, 2]) piano(low(c, 53, i), t, .1, spb * .8, bus);
     }
