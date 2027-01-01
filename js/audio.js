@@ -46,7 +46,7 @@ const Snd = (() => {
 
   function build(c) {
     ctx = c;
-    master = ctx.createGain(); master.gain.value = muted ? 0 : .74;
+    master = ctx.createGain(); master.gain.value = muted ? 0 : .62;
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -14; comp.ratio.value = 4; comp.attack.value = .004; comp.release.value = .18;
     master.connect(comp); comp.connect(ctx.destination);
@@ -103,6 +103,14 @@ const Snd = (() => {
       g.gain.setValueAtTime(v, t + d); g.gain.exponentialRampToValueAtTime(.0001, t + d + .35);
       s.connect(g); g.connect(bus); s.start(t); s.stop(t + d + .4);
     },
+    lead(m, t, d) {                       // 먹은 음표의 소리: 또렷한 피아노에 오르골을 살짝
+      I.piano(m, t, .76, d, musicBus); I.piano(m + 12, t, .12, d * .6, musicBus); I.bell(m + 12, t, .085, .2, musicBus);
+    },
+    pad(m, t, v, d, bus) {                // 반주용 부드러운 현악기
+      const g = ctx.createGain(), f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 620; f.Q.value = .4;
+      g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(v, t + .09); g.gain.setValueAtTime(v, t + Math.max(.1, d - .1)); g.gain.linearRampToValueAtTime(.0001, t + d + .15);
+      for (const det of [-7, 7]) osc('sawtooth', hz(m), t, d + .2, f, det); f.connect(g); g.connect(bus);
+    },
     bell(m, t, v, d, bus) {               // 오르골
       const f = hz(m), g = env(t, .002, v, .7 + d * .4);
       osc('sine', f, t, 1.6, g);
@@ -131,6 +139,9 @@ const Snd = (() => {
     hat(t, v) { hiss(t, .035, v, 'highpass', 7500, .7, musicBus); },
     snare(t, v) { hiss(t, .1, v, 'bandpass', 2600, .6, musicBus); },
     clap(t, v) { for (const o of [0, .011, .023]) hiss(t + o, .07, v, 'bandpass', 1500, 1.1, musicBus); },
+    deok(t, v) { hiss(t, .045, v, 'bandpass', 1900, 2.2, musicBus); hiss(t, .02, v * .7, 'highpass', 4200, .7, musicBus); },     // 장구 채편
+    kung(t, v) { const g = env(t, .003, v, .3), o = osc('sine', 150, t, .36, g); o.frequency.exponentialRampToValueAtTime(92, t + .07); g.connect(musicBus); },   // 장구 북편
+    cym(t, v) { hiss(t, .32, v, 'highpass', 6200, .5, musicBus); },
     timp(t, v, m) { const g = env(t, .003, v, .5), o = osc('sine', hz(m) * 1.3, t, .6, g); o.frequency.exponentialRampToValueAtTime(hz(m), t + .06); g.connect(musicBus); },
   };
 
@@ -142,14 +153,13 @@ const Snd = (() => {
   const fx = {
     jump: safe(() => { const t = now(), g = env(t, .004, .13, .16), o = osc('sine', 330, t, .2, g); o.frequency.exponentialRampToValueAtTime(720, t + .12); g.connect(sfxBus); }),
     flap: safe(() => { const t = now(); hiss(t, .1, .22, 'bandpass', 900, .8); hiss(t + .09, .1, .16, 'bandpass', 700, .8); }),
-    land: safe(m => { I.piano(m, now(), .16, .1, sfxBus); }),
-    shoot: safe(m => { I.bell(m, now(), .13, .1, sfxBus); I.piano(m, now(), .14, .1, sfxBus); }),
+    land: safe(() => { const t = now(), g = env(t, .002, .14, .07), o = osc('sine', 150, t, .1, g); o.frequency.exponentialRampToValueAtTime(70, t + .06); g.connect(sfxBus); hiss(t, .03, .05, 'bandpass', 700, .8); }),
+    shoot: safe(() => { const t = now(); hiss(t, .035, .3, 'bandpass', 2400, 3); hiss(t + .045, .05, .22, 'bandpass', 3000, 3); }),
     charged: safe(() => arp([84, 88, 91], .04, .07)),
-    chord: safe(ms => { ms.forEach((m, i) => { I.piano(m, now() + i * .018, .34, .7, sfxBus); I.bell(m + 12, now() + i * .018, .07, .5, sfxBus); }); }),
-    friend: safe(ms => arp(ms, .055, .14)),
+    chord: safe(ms => { D.cym(now(), .1); ms.forEach((m, i) => I.piano(m, now() + i * .014, .3, .5, sfxBus)); }),
+    friend: safe(() => { const t = now(), g = env(t, .004, .11, .12), o = osc('sine', 620, t, .2, g); o.frequency.exponentialRampToValueAtTime(1500, t + .11); g.connect(sfxBus); hiss(t, .1, .05, 'highpass', 6500, .6); }),
     poke: safe(() => { const t = now(), g = env(t, .003, .12, .1), o = osc('triangle', 520, t, .14, g); o.frequency.exponentialRampToValueAtTime(880, t + .06); g.connect(sfxBus); }),
     stomp: safe(() => { const t = now(), g = env(t, .003, .26, .2), o = osc('triangle', 200, t, .26, g); o.frequency.exponentialRampToValueAtTime(620, t + .16); g.connect(sfxBus); }),
-    drum: safe(() => { const t = now(), g = env(t, .003, .3, .34), o = osc('sine', 140, t, .4, g); o.frequency.exponentialRampToValueAtTime(860, t + .3); g.connect(sfxBus); hiss(t, .12, .26, 'bandpass', 2200, .6); }),
     hurt: safe(() => { for (const m of [40, 41, 46]) I.piano(m, now(), .32, .2, sfxBus); const t = now() + .05, g = env(t, .01, .1, .3), o = osc('triangle', 500, t, .36, g); o.frequency.exponentialRampToValueAtTime(190, t + .3); g.connect(sfxBus); }),
     heart: safe(() => arp([76, 79, 84, 88], .07, .15)),
     clef: safe(() => arp([72, 76, 79, 84, 88, 91, 96], .06, .15)),
@@ -169,7 +179,7 @@ const Snd = (() => {
     init, fx, I, D, ok, _build: build,
     get ctx() { return ctx; }, get music() { return musicBus; },
     get muted() { return muted; },
-    setMuted(v) { muted = v; if (ctx) master.gain.setTargetAtTime(v ? 0 : .74, ctx.currentTime, .02); },
+    setMuted(v) { muted = v; if (ctx) master.gain.setTargetAtTime(v ? 0 : .62, ctx.currentTime, .02); },
     suspend() { if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {}); },
     resume() { if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {}); },
   };
@@ -203,39 +213,36 @@ const Music = (() => {
     const pos = ((b - intro) % song.bar + song.bar) % song.bar, k = Math.round(pos * 2);
     const c = pre ? song.ch.find(x => x.c).c : Songs.chordAt(song.ch, s);
     const hot = heat + (s >= (song.pass || 1e9) ? 1 : 0);
-    if (song.style === 'box') {
-      piano([low(c, 48), low(c, 48, 2), low(c, 48, 1) + 12, low(c, 48, 2)][k % 4], t, .2, spb * .5, bus);
-      if (k % 4 === 0) pizz(low(c, 36), t, .3, .3, bus);
-      if (k % 2) D.hat(t, .035);
-      if (hot && k % 4 === 0) D.kick(t, .3);
-      if (hot && k % 4 === 2) D.snare(t, .07);
-    } else if (song.style === 'elise') {
-      if (c) {
-        if (k < 3) piano([low(c, 45), low(c, 45, 2), low(c, 45) + 12][k], t, .26, spb * .8, bus);
-        if (k === 0) pizz(low(c, 33), t, .26, .3, bus);
-        if (hot && (k === 2 || k === 4)) pizz(low(c, 57, k === 2 ? 1 : 2), t, .12, .2, bus);
-      }
-      if (k === 0) D.kick(t, hot ? .3 : .16);
-      if (k === 2 || k === 4) D.hat(t, .04);
-      if (hot && k === 4) D.snare(t, .06);
-    } else if (song.style === 'king' || song.style === 'march') {
-      if (k % 2 === 0) pizz(low(c, 33, k % 4 ? 2 : 0), t, .34, .3, bus);
-      else if (hot || song.style === 'march') for (const i of [0, 1, 2]) piano(low(c, 55, i), t, .1, .1, bus);
-      if (k === 0) D.timp(t, .22, low(c, 36));
-      D.hat(t, k % 2 ? .045 : .025);
-      if (k % 4 === 0) D.kick(t, .3);
-      if (hot && k % 4 === 2) D.snare(t, .1);
-      if (song.style === 'march' && k % 4 === 2) D.clap(t, .1);
-    } else if (song.style === 'lull') {
-      if (k === 0) piano(low(c, 41), t, .2, spb * 2.5, bus);
-      if (k === 2 || k === 4) for (const i of [1, 2]) piano(low(c, 53, i), t, .1, spb * .8, bus);
+    /* 반주는 낮은 자리에서 뜯는 베이스, 부드러운 현, 북으로만. 가락은 여기서 절대 연주하지 않는다 */
+    const { pad } = Snd.I, sb = song.style, far = pre ? 0 : 1;
+    const bass = (v = .34, i = 0) => c && pizz(low(c, 33, i), t, v, .3, bus), chop = (v = .085) => c && [0, 1, 2].forEach(i => pizz(low(c, 50, i), t, v, .2, bus));
+    const hold = (len, v = .035) => c && far && [0, 1, 2].forEach(i => pad(low(c, 48, i), t, v, len * spb, bus));
+    if (sb === 'box') {                                     // 작은 별: 아장아장
+      if (k % 4 === 0) bass(.36); else if (k % 4 === 2) { chop(.09); D.snare(t, hot ? .07 : .03); } if (k === 4) bass(.3, 2);
+      if (k % 4 === 0) hold(2); D.hat(t, k % 2 ? .03 : .018); if (hot && k % 4 === 0) D.kick(t, .28);
+    } else if (sb === 'sema') {                             // 아리랑: 세마치장단 (덩 - 덩 덕 쿵 덕)
+      if (k === 0) { bass(.34); hold(3, .04); D.kung(t, .5); D.deok(t, .2); } else if (k === 2) { D.kung(t, .4); D.deok(t, .16); } else if (k === 4) { D.kung(t, .32); bass(.2, 2); } else if (k === 3 || k === 5) D.deok(t, hot ? .22 : .16);
+    } else if (sb === 'march' || sb === 'king') {
+      if (k % 2 === 0) bass(.34, k % 4 ? 2 : 0); else chop(hot || sb === 'march' ? .1 : .05); if (k % 4 === 0) { D.kick(t, .3); hold(2, hot ? .034 : .022); } if (k === 0) c && D.timp(t, .22, low(c, 36));
+      D.hat(t, k % 2 ? .04 : .022); if (k % 4 === 2) hot || sb === 'march' ? D.snare(t, .09) : D.hat(t, .06); if (sb === 'march' && hot && k % 4 === 2) D.clap(t, .08);
+    } else if (sb === 'waltz') {                            // 미뉴에트: 사뿐사뿐
+      if (k === 0) { bass(.36); hold(3, .026); D.kick(t, hot ? .24 : .14); } else if (k === 2 || k === 4) { chop(.09); D.hat(t, .05); } if (hot && k === 4) D.snare(t, .05);
+    } else if (sb === 'swan') {                             // 백조의 호수: 잔물결
+      if (k === 0 || k === 4) { hold(2, .05); bass(.3, k ? 2 : 0); } else if (k % 2) c && pizz(low(c, 45, (k >> 1) % 3), t, .085, .2, bus); if (hot && k === 0) c && D.timp(t, .26, low(c, 36)); if (hot && k % 2 === 0) D.hat(t, .035); if (k === 4) D.cym(t, hot ? .035 : .015);
+    } else if (sb === 'elise') {
+      if (k === 0) { bass(.36); hold(3, .034); D.kick(t, hot ? .3 : .18); } else if (k === 2) chop(.075); else if (k === 4) { chop(.055); if (hot) D.snare(t, .06); } if (k % 2 === 0) D.hat(t, .036);
+    } else if (sb === 'galop') {                            // 캉캉: 쿵짝쿵짝
+      if (k % 2 === 0) { bass(.38, k ? 2 : 0); D.kick(t, .32); } else { chop(.12); D.snare(t, hot ? .12 : .08); } if (k === 0) hold(2, .02); D.hat(t, .03); if (hot && k === 2) D.clap(t, .08);
+    } else if (sb === 'turk') {                             // 터키 행진곡: 큰북과 방울
+      if (k === 0) { bass(.4); D.kick(t, .4); D.cym(t, hot ? .07 : .04); } else chop(k === 2 ? .12 : .08); if (k === 2) D.snare(t, .1); D.hat(t, k % 2 ? .05 : .03);
+    } else if (sb === 'lull') {
+      if (k === 0) piano(low(c, 41), t, .2, spb * 2.5, bus); if (k === 2 || k === 4) for (const i of [1, 2]) piano(low(c, 53, i), t, .1, spb * .8, bus);
     }
-    if (song.auto) {
-      for (const n of song.mel) if (n.b >= s - 1e-6 && n.b < s + .5 - 1e-6) {
-        const tn = t + (n.b - s) * spb, box = song.style === 'lull';
-        if (box) Snd.I.bell(n.m + 12, tn, .13, n.d * spb, bus);
-        piano(n.m, tn, box ? .2 : .42, n.d * spb, bus);
-        if (song.choir) { choir(n.m, tn, .05, n.d * spb, bus); if (c) choir(low(c, 60, 1), tn, .03, n.d * spb, bus); }
+    if (song.auto) {                       // 메뉴 음악과 음악회에서만 가락을 저절로 연주한다
+      for (const q of song.mel) if (q.b >= s - 1e-6 && q.b < s + .5 - 1e-6) {
+        const tn = t + (q.b - s) * spb;
+        if (sb === 'lull') { Snd.I.bell(q.m + 12, tn, .13, q.d * spb, bus); piano(q.m, tn, .2, q.d * spb, bus); }
+        else { if (!q.miss) Snd.I.lead(q.m, tn, q.d * spb); choir(q.m, tn, q.miss ? .07 : .04, q.d * spb, bus); if (c) choir(low(c, 57, 1), tn, .022, q.d * spb, bus); }
       }
     }
   }
@@ -244,7 +251,7 @@ const Music = (() => {
     chordNow, tones,
     get song() { return song; },
     set heat(v) { heat = v; },
-    start(sg, { introBeats = 0, at = 0, loop = false } = {}) { song = sg; intro = introBeats; next = Math.ceil(at * 2 - 1e-6) / 2; loops = loop; lat = null; heat = 0; },
+    start(sg, { introBeats = 0, at = 0, loop = false } = {}) { song = sg; intro = introBeats; next = Math.ceil(at * 2 - 1e-6) / 2; loops = loop; lat = null; heat = sg.heat || 0; },
     stop() { song = null; },
     // 앞으로 올 박 b가 울릴 오디오 시각
     timeAt(b, beat, bps) { return Math.max(Snd.ctx.currentTime, performance.now() / 1000 + lat + (b - beat) / bps); },

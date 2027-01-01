@@ -56,10 +56,10 @@ function face(c, x, y, s, mood, o = {}) {
 /* ---------- 도레 의상 (숨은 높은음자리표를 모으면 열림) ---------- */
 const COSTUMES = [
   { name: '밤 망토', need: 0, cape: '#4b2a6b', lin: '#ef4b4b', tie: '#ef4b4b' },
-  { name: '딸기 망토', need: 2, cape: '#f4607a', lin: '#ffe1e6', tie: '#6cc56a', hat: 'berry' },
-  { name: '호박 모자', need: 4, cape: '#2f7d73', lin: '#ffb347', tie: '#ff8a2b', hat: 'pumpkin' },
-  { name: '별 마법사', need: 6, cape: '#2d4fa8', lin: '#ffd84f', tie: '#ffd84f', hat: 'wizard' },
-  { name: '음악 임금님', need: 9, cape: '#c62f46', lin: '#fff3d6', tie: '#ffcb3d', hat: 'crown' },
+  { name: '딸기 망토', need: 4, cape: '#f4607a', lin: '#ffe1e6', tie: '#6cc56a', hat: 'berry' },
+  { name: '호박 모자', need: 9, cape: '#2f7d73', lin: '#ffb347', tie: '#ff8a2b', hat: 'pumpkin' },
+  { name: '별 마법사', need: 15, cape: '#2d4fa8', lin: '#ffd84f', tie: '#ffd84f', hat: 'wizard' },
+  { name: '음악 임금님', need: 22, cape: '#c62f46', lin: '#fff3d6', tie: '#ffcb3d', hat: 'crown' },
 ];
 function hat(c, kind) {
   if (kind === 'berry') {
@@ -407,14 +407,4 @@ function juice(c, x, y, s = 1) {
     c.fillStyle = 'rgba(255,255,255,.4)'; c.fillRect(-10, -9, 4, 22);
     P(c, '#fff', c => rr(c, -17, -18, 34, 7, 3), 3); heart(c, 2, 2, .62, '#fff', 0);
   });
-}
-/* 작은북 점프대 */
-function drum(c, x, y, sq, t) {
-  c.save(); c.translate(x, y); c.scale(1 + sq * .16, 1 - sq * .4);
-  PS(c, '#ef5a5f', '#b8354d', c => { c.moveTo(-31, -30); c.lineTo(-31, -4); c.quadraticCurveTo(0, 7, 31, -4); c.lineTo(31, -30); c.closePath(); }, 7, 0);
-  c.strokeStyle = '#ffe9a8'; c.lineWidth = 3; c.beginPath(); for (let i = 0; i <= 6; i++) c[i ? 'lineTo' : 'moveTo'](-30 + i * 10, i % 2 ? -3 : -24); c.stroke();
-  P(c, '#ffd24a', c => { c.moveTo(-33, -30); c.quadraticCurveTo(0, -20, 33, -30); c.lineTo(33, -24); c.quadraticCurveTo(0, -13, -33, -24); c.closePath(); }, 2.8);
-  P(c, '#fff8ea', c => ell(c, 0, -31, 33, 9)); c.restore();
-  const b = (t * 1.6) % 1; c.globalAlpha = 1 - b; c.strokeStyle = '#fff'; c.lineWidth = 4; c.lineCap = c.lineJoin = 'round';
-  c.beginPath(); c.moveTo(x - 10, y - 52 - b * 14); c.lineTo(x, y - 62 - b * 14); c.lineTo(x + 10, y - 52 - b * 14); c.stroke(); c.globalAlpha = 1;
 }

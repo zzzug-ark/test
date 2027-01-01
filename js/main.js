@@ -8,8 +8,11 @@ const Game = (() => {
   const G = { t: 0 };
 
   /* ---------- 저장 (이 브라우저에만) ---------- */
-  const KEY = 'dore-piano-v1';
-  const save = Object.assign({ hard: false, cos: 0, open: 1, stars: [0, 0, 0], best: [0, 0, 0], clefs: [[0, 0, 0], [0, 0, 0], [0, 0, 0]], seen: 0, muted: false, end: 0 }, (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } })());
+  const KEY = 'dore-piano-v2', N = STAGES.length;
+  const read = k => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch (e) { return {}; } };
+  const old = read('dore-piano-v1');
+  const save = Object.assign({ lv: 1, cos: 0, stars: Array(N).fill(0), best: Array(N).fill(0), clefs: STAGES.map(() => [0, 0, 0]), seen: old.seen || 0, muted: !!old.muted, end: 0 }, read(KEY));
+  const PASS = 50, isOpen = i => i % 3 === 0 || save.best[i - 1] >= PASS;      // 세계마다 첫 곡은 처음부터 열려 있다
   const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) { /* 저장이 막혀 있어도 게임은 계속된다 */ } };
   const clefCount = () => save.clefs.flat().filter(Boolean).length;
 
@@ -66,7 +69,7 @@ const Game = (() => {
       if (!COSTUMES[save.cos] || COSTUMES[save.cos].need > clefCount()) save.cos = 0;
       setMenu(row([
         { label: '시작하기', act: () => { Snd.fx.ui(84); go(save.seen ? 'map' : 'story'); } },
-        { label: () => '난이도: ' + (save.hard ? '보통' : '쉬움'), act: () => { save.hard = !save.hard; store(); Snd.fx.ui(save.hard ? 79 : 72); } },
+        { label: () => '난이도: ' + LEVELS[save.lv].name, size: 25, act: () => { save.lv = (save.lv + 1) % 3; store(); Snd.fx.ui([72, 76, 79][save.lv]); } },
         { label: () => '옷: ' + COSTUMES[save.cos].name, size: 22, act: () => { const n = clefCount(); let k = save.cos; do k = (k + 1) % COSTUMES.length; while (COSTUMES[k].need > n); if (k === save.cos) this.tip = 3; save.cos = k; store(); Snd.fx.ui(76); } },
       ], 484, 236));
     },
@@ -85,13 +88,13 @@ const Game = (() => {
       const f = this.pos % 14, i = Math.floor(f), q = f - i, a = i < 8 ? i : 14 - i, b = i < 7 ? i + 1 : 13 - i, X = x0 + (lerp(a, Math.max(0, b), ease(q)) + .5) * kw, hop = sin(q * Math.PI) * 44;
       c.save(); c.translate(X, y - 12 - hop); c.scale(i < 7 ? 1.15 : -1.15, 1.15); Art.dore(c, { t, ph: 0, run: 0, air: q > .12 && q < .88, vy: (q - .5) * 500, atk: 0, cos: save.cos, mood: 'happy' }); c.restore();
       const tipY = y + h + 44; txt(c, this.tip ? '숨은 높은음자리표를 모으면 새 옷이 생겨요!' : '꼬마 드라큘라의 밤 음악회', W / 2, tipY + 2, 27, '#ffe6b8');
-      for (let j = 0; j < 9; j++) clef(c, W / 2 + (j - 4) * 27, tipY + 38, .5, j < clefCount() ? '#ffd24a' : '#8d7bb0');
+      const nc = clefCount(); clef(c, W / 2 - 34, tipY + 38, .56, nc ? '#ffd24a' : '#8d7bb0'); txt(c, `${nc} / ${N * 3}`, W / 2 - 14, tipY + 37, 23, '#fffaf0', { align: 'left' });
     },
     tap(x, y) { const g = this.geom(), i = Math.floor((x - g.x0) / g.kw); if (i >= 0 && i < 8 && y > g.y && y < g.y + g.h) { this.k[i] = 1; Snd.fx.key(SCALE[i] + 12); return true; } },
   };
 
   /* ---------- 이야기 ---------- */
-  const STORY = ['꼬마 드라큘라 도레는\n피아노를 제일 좋아해요.', '음악회 날 밤, 알람시계 대왕이 따르르릉!\n깜짝 놀란 음표들이 모두 달아났어요.', '음악이 사라지자\n밤의 친구들도 뿔이 나 버렸어요.', '음표를 모아 연주하면\n모두 다시 친구가 될 거예요!'];
+  const STORY = ['꼬마 드라큘라 도레는\n피아노를 제일 좋아해요.', '음악회 날 밤, 알람시계 대왕이 따르르릉!\n깜짝 놀란 음표들이 모두 달아났어요.', '음악이 사라지자\n밤의 친구들도 뿔이 나 버렸어요.', '음표를 먹으면 그 음이 울려요.\n높은 음은 위 칸에! 곡을 되찾아 주세요.'];
   SCENES.story = {
     enter() { this.i = 0; this.s = 0; labels('다음', 'next', '건너뛰기', 'ok'); },
     A() { if (this.i < 3) { this.i++; this.s = 0; this.i === 1 ? Snd.fx.ring() : Snd.fx.ui([72, 76, 79, 84][this.i]); } else this.B(); },
@@ -109,46 +112,47 @@ const Game = (() => {
     },
   };
 
-  /* ---------- 무대 고르기 ---------- */
+  /* ---------- 무대 고르기: 가로줄 하나가 한 세계 ---------- */
   SCENES.map = {
     enter(sel) {
       menuLabels('들어가기'); if (song !== Songs.lullaby) play(Songs.lullaby, true, 2); this.no = 0;
-      const cw = Math.min(262, (W - 76) / 3);
-      const card = STAGES.map((s, i) => ({ get x() { return W / 2 + (i - 1) * (cw + 20); }, y: 236, w: cw, h: 292, act: () => { if (i >= save.open) { this.no = .6; Snd.fx.boing(); return; } Snd.fx.ui(84); Music.stop(); song = null; go('play', i); }, draw: (on, t) => this.card(i, on, t, cw) }));
-      setMenu([...card, { label: '처음 화면', x: 0, get y() { return 466; }, w: 200, h: 52, size: 25, act: () => { Snd.fx.ui(67); go('title'); } }]);
-      Object.defineProperty(menu.items[3], 'x', { get: () => W / 2 }); menu.sel = clamp(sel ?? save.open - 1, 0, 2);
+      const cw = () => Math.min(286, (W - 64) / 3);
+      const cards = STAGES.map((s, i) => ({ get x() { return W / 2 + (i % 3 - 1) * (cw() + 14); }, y: 128 + (i / 3 | 0) * 118, get w() { return cw(); }, h: 106, act: () => { if (!isOpen(i)) { this.no = 2.4; Snd.fx.boing(); return; } Snd.fx.ui(84); Music.stop(); song = null; go('play', i); }, draw(on, t) { SCENES.map.card(i, this, on, t); } }));
+      setMenu([...cards, { label: '처음 화면', get x() { return W / 2; }, y: 486, w: 190, h: 50, size: 24, act: () => { Snd.fx.ui(67); go('title'); } }]);
+      const todo = STAGES.findIndex((_, i) => isOpen(i) && !save.stars[i]); menu.sel = clamp(sel ?? (todo < 0 ? 0 : todo), 0, N - 1);
     },
     update(dt) { this.no = Math.max(0, this.no - dt); },
-    card(i, on, t, cw) {
-      const X = W / 2 + (i - 1) * (cw + 20) + (on && this.no ? sin(t * 60) * 7 : 0), y = 236 + (on ? sin(t * 4) * 4 - 6 : 0), lock = i >= save.open;
-      P(c, on ? '#ffdc4a' : '#fffaf0', c => rr(c, X - cw / 2, y - 146, cw, 292, 24), on ? 6 : 4);
-      c.save(); c.beginPath(); rr(c, X - cw / 2 + 12, y - 134, cw - 24, 172, 15); c.fillStyle = ['#5a7db5', '#a95d68', '#8a78bd'][i]; c.fill(); c.clip();
-      c.fillStyle = 'rgba(255,240,196,.3)'; c.beginPath(); c.arc(X + cw * .24, y - 90, 38, 0, TAU); c.fill(); c.fillStyle = '#fff1cb'; c.beginPath(); c.arc(X + cw * .24, y - 90, 24, 0, TAU); c.fill();
-      c.fillStyle = ['#3f7284', '#6e3b4c', '#5a5190'][i]; c.beginPath(); c.ellipse(X, y + 48, cw * .7, 36, 0, 0, TAU); c.fill();
-      c.globalAlpha = lock ? .35 : 1; at(c, X, y + 28, i ? .78 : .74, c => Art[['bossGarlic', 'bossOwl', 'bossClock'][i]](c, on ? t : 0, save.stars[i] ? (i === 2 ? 'sleep' : 'happy') : 'grumpy')); c.globalAlpha = 1; LW = 3.4;
-      c.restore(); P(c, null, c => rr(c, X - cw / 2 + 12, y - 134, cw - 24, 172, 15), 3.6);
-      if (lock) { P(c, '#ffd24a', c => rr(c, X - 24, y - 56, 48, 40, 9), 4); P(c, null, c => { c.arc(X, y - 58, 16, Math.PI, 0); }, 7); c.fillStyle = OL; c.beginPath(); c.arc(X, y - 38, 6, 0, TAU); c.fill(); c.fillRect(X - 2.5, y - 38, 5, 13); }
-      txt(c, STAGES[i].name, X, y + 62, Math.min(27, cw * .118), OL, { sw: 0 }); txt(c, STAGES[i].song.title, X, y + 89, 20, '#8a4d74', { sw: 0 });
-      for (let k = 0; k < 3; k++) { star(c, X - 62 + k * 27, y + 120, 12, k < save.stars[i] ? '#ffc93a' : '#ddcfe2', 2.6); clef(c, X + 28 + k * 19, y + 120, .46, save.clefs[i][k] ? '#ffc93a' : '#ddcfe2'); }
+    card(i, it, on, t) {
+      const w = it.w, lock = !isOpen(i), X = it.x + (on && this.no > 2 ? sin(t * 60) * 6 : 0), y = it.y + (on ? sin(t * 4) * 3 - 3 : 0), x0 = X - w / 2, wd = i / 3 | 0, s = STAGES[i], slim = w < 240, a = slim ? 76 : 92;
+      P(c, on ? '#ffdc4a' : lock ? '#d9cfe0' : '#fffaf0', c => rr(c, x0, y - 53, w, 106, 20), on ? 6 : 3.8);
+      c.save(); c.beginPath(); rr(c, x0 + 9, y - 44, a, 88, 13); c.fillStyle = ['#5a7db5', '#a95d68', '#8a78bd'][wd]; c.fill(); c.clip();
+      c.fillStyle = 'rgba(255,240,196,.5)'; c.beginPath(); c.arc(x0 + 82, y - 28, 12, 0, TAU); c.fill(); c.fillStyle = ['#3f7284', '#6e3b4c', '#5a5190'][wd]; c.beginPath(); c.ellipse(x0 + 9 + a / 2, y + 48, 76, 24, 0, 0, TAU); c.fill();
+      c.globalAlpha = lock ? .4 : 1; const mood = save.stars[i] ? 'happy' : 'grumpy';
+      if (s.boss) { at(c, x0 + 9 + a / 2, y + 38, .42, c => Art[WORLDS[wd].bossArt](c, on ? t : 0, mood)); LW = 3.4; } else [WORLDS[wd].foes.a[0], WORLDS[wd].foes[i % 3 ? 'air' : 'b']].forEach((n, k) => at(c, x0 + 9 + a * (.27 + k * .46), y + 34, slim ? .72 : .84, c => Art[n](c, on ? t : 0, mood, k)));
+      c.globalAlpha = 1; c.restore(); P(c, null, c => rr(c, x0 + 9, y - 44, a, 88, 13), 3.2);
+      if (lock) { P(c, '#ffd24a', c => rr(c, x0 + a / 2 - 9, y - 12, 36, 30, 7), 3.6); P(c, null, c => { c.arc(x0 + 9 + a / 2, y - 13, 11, Math.PI, 0); }, 5.5); }
+      const L0 = x0 + a + 18, tw = w - a - 28; let fs = 27; c.font = `${fs}px Jua, sans-serif`; fs = Math.min(fs, fs * tw / c.measureText(s.song.title).width); txt(c, s.song.title, L0, y - 29, fs, OL, { sw: 0, align: 'left' });
+      txt(c, save.best[i] ? `멜로디 ${save.best[i]}%` : s.song.by, L0, y - 2, 19, '#8a4d74', { sw: 0, align: 'left' });
+      for (let k = 0; k < 3; k++) { star(c, L0 + 9 + k * (slim ? 20 : 23), y + 28, slim ? 9.5 : 10.5, k < save.stars[i] ? '#ffc93a' : lock ? '#c5b9cf' : '#ddcfe2', 2.4); clef(c, L0 + (slim ? 74 + k * 13 : 86 + k * 16), y + 28, .38, save.clefs[i][k] ? '#ffc93a' : lock ? '#c5b9cf' : '#ddcfe2'); }
     },
-    draw(t) { Scenes.draw(c, 0, 600 + t * 8, W, 0, .6, t); c.fillStyle = 'rgba(30,34,80,.45)'; c.fillRect(0, 0, W, H); txt(c, '어느 무대로 갈까?', W / 2, 46, 40, '#ffe6b8'); },
+    draw(t) { Scenes.draw(c, 0, 600 + t * 8, W, 0, .6, t); c.fillStyle = 'rgba(30,34,80,.45)'; c.fillRect(0, 0, W, H); txt(c, this.no ? '바로 앞 곡의 멜로디를 50% 넘게 연주하면 열려요' : '어떤 곡을 연주할까?', W / 2, 40, this.no ? 28 : 38, '#ffe6b8'); },
   };
 
   /* ---------- 달리기 ---------- */
   let cur = 0;
   SCENES.play = {
-    enter(i) { playLabels(); if (i !== undefined) { cur = i; song = null; Scenes.load(i); Play.start(i, { hard: save.hard, cos: save.cos }); } },
+    enter(i) { playLabels(); if (i !== undefined) { cur = i; song = null; Scenes.load(STAGES[i].world); Play.start(i, { lv: save.lv, cos: save.cos }); } },
     A() { Play.press('A'); }, B() { Play.press('B'); }, Aup() { Play.release('A'); }, Bup() { Play.release('B'); },
     update(dt) { const n = dt > .02 ? 2 : 1; for (let i = 0; i < n && name === 'play'; i++) Play.update(dt / n, W); },
     draw(t) { Play.draw(c, t); },
   };
   SCENES.pause = {
-    enter() { this.at = 0; menuLabels('좋아'); Play.drop(); Snd.suspend(); setMenu(row([{ label: '계속하기', act: () => { Snd.resume(); enter('play'); } }, { label: '처음부터', act: () => { Snd.resume(); Music.stop(); go('play', cur); } }, { label: '무대 고르기', act: () => { Snd.resume(); Music.stop(); go('map', cur); } }], 320, 220, 66)); },
+    enter() { this.at = 0; menuLabels('좋아'); Play.drop(); Snd.suspend(); setMenu(row([{ label: '계속하기', act: () => { Snd.resume(); enter('play'); } }, { label: '처음부터', act: () => { Snd.resume(); Music.stop(); go('play', cur); } }, { label: '곡 고르기', act: () => { Snd.resume(); Music.stop(); go('map', cur); } }], 320, 220, 66)); },
     draw(t) { Play.draw(c, this.at || (this.at = t)); c.fillStyle = 'rgba(30,20,60,.62)'; c.fillRect(0, 0, W, H); txt(c, '잠깐 쉬는 중', W / 2, 190, 56, '#ffe6b8'); },
     leave() { this.at = 0; },
   };
   SCENES.rest = {                          // 하트를 다 쓰면 낮잠 한숨 자고 이어 달린다
-    enter() { labels('일어나기', 'ok', '무대 고르기', 'next'); Play.drop(); play(Songs.lullaby, true, 2); this.s = 0; },
+    enter() { labels('일어나기', 'ok', '곡 고르기', 'next'); Play.drop(); play(Songs.lullaby, true, 2); this.s = 0; },
     A() { if (this.s < .7) return; Snd.fx.heart(); Music.stop(); song = null; Play.retry(); enter('play'); }, B() { if (this.s < .7) return; go('map', cur); },
     update(dt) { this.s += dt; },
     draw(t) {
@@ -172,18 +176,20 @@ const Game = (() => {
     enter(o) {
       Object.assign(this, o); labels('박수!', 'clap', '박수!', 'clap'); this.i = 0; this.s = 0; this.done = 0; this.open = 0; this.sing = 0; this.shown = 0; this.jump = 0;
       const fr = [...this.S.friends.values()]; if (fr.length < 4) fr.push(...['ghost', 'garlic', 'book', 'mouse'].slice(fr.length)); this.fr = fr.slice(0, 33);
-      const pct = this.S.notes / this.L.total, fp = this.S.friends.size / this.L.foeTotal; this.pct = Math.round(pct * 100);
-      this.stars = 1 + (pct >= .8) + (fp >= .8); const i = this.L.idx;
+      const pct = this.S.notes / this.L.total, i = this.L.idx; this.pct = Math.floor(pct * 100); this.world = this.L.def.world;
+      this.stars = 1 + (this.pct >= 75) + (this.pct >= 92);
       const before = clefCount(); this.S.clefs.forEach((v, k) => { if (v) save.clefs[i][k] = 1; }); const now = clefCount();
       this.gift = COSTUMES.findIndex(k => k.need > before && k.need <= now); if (this.gift > 0) save.cos = COSTUMES.reduce((a, k, n) => k.need <= now ? n : a, 0);
-      save.stars[i] = Math.max(save.stars[i], this.stars); save.best[i] = Math.max(save.best[i], this.pct); save.open = Math.max(save.open, Math.min(3, i + 2)); store();
-      play(STAGES[i].show, false, 4);
+      save.stars[i] = Math.max(save.stars[i], this.stars); save.best[i] = Math.max(save.best[i], this.pct); store();
+      const got = new Set(this.S.noteLog.map(k => (this.L.notes0[k] - this.L.intro).toFixed(3)));
+      play(Songs.concert(this.L.def.song, got), false, 4);
     },
     A() { if (this.done) return; Snd.fx.clap(); Fx.confetti(W, 0, 22); this.jump = 1; }, B() { this.A(); },
     results() {
       this.done = 1; this.s = 0; menuLabels('좋아'); Snd.fx.clap(); Snd.fx.cheer(); Fx.confetti(W, 0, 90);
-      const i = this.L.idx, next = i < 2 ? { label: '다음 무대로', act: () => { Snd.fx.ui(84); Music.stop(); go('play', i + 1); } } : { label: '집으로 가기', act: () => { Snd.fx.ui(84); go('ending'); } };
-      setMenu(row([next, { label: '다시 연주하기', act: () => { Snd.fx.ui(76); Music.stop(); go('play', i); } }, { label: '무대 고르기', act: () => { Snd.fx.ui(72); go('map', Math.min(i + 1, 2)); } }], 466, 214, 58));
+      const i = this.L.idx, more = i < N - 1 && isOpen(i + 1), last = i === N - 1, again = { label: '다시 연주하기', act: () => { Snd.fx.ui(76); Music.stop(); go('play', i); } }, pick = { label: '곡 고르기', act: () => { Snd.fx.ui(72); go('map', more ? i + 1 : i); } };
+      const next = { label: last ? '집으로 가기' : '다음 곡으로', act: () => { Snd.fx.ui(84); if (last) go('ending'); else { Music.stop(); go('play', i + 1); } } };
+      setMenu(row(more || last ? [next, again, pick] : [again, pick], 466, 214, 58));
     },
     update(dt) {
       this.s += dt; this.open = Math.min(1, this.open + dt * .8); this.sing = Math.max(0, this.sing - dt * 2.2); this.jump = Math.max(0, this.jump - dt * 2);
@@ -191,9 +197,9 @@ const Game = (() => {
       else { const n = Math.min(this.stars, Math.floor((this.s - .5) / .5)); if (n > this.shown) { this.shown = n; Snd.fx.clef(); Fx.burst('star', W / 2 + (n - 2) * 92, 150, 14, ['#ffd24a', '#fff'], 260); } }
     },
     draw(t) {
-      const i = this.L.idx; Scenes.hall(c, W, t, i); const beat = Math.max(0, mb), hop = k => Math.abs(sin(beat * Math.PI / (song.bar === 3 ? 1.5 : 1) + (k % 2) * 1.57)) * 9 + this.jump * Math.abs(sin(t * 14 + k)) * 22;
+      const i = this.world, boss = this.L.def.boss; Scenes.hall(c, W, t, i); const beat = Math.max(0, mb), hop = k => Math.abs(sin(beat * Math.PI / (song.bar === 3 ? 1.5 : 1) + (k % 2) * 1.57)) * 9 + this.jump * Math.abs(sin(t * 14 + k)) * 22;
       const rows = [[262, .84], [324, .9], [388, .96]], per = 11, sp = Math.min(70, (W - 230) / per), X0 = W * .54, px = Math.max(gut + 96, W * .27);
-      at(c, X0, 236 - hop(1) * .5, .78, c => Art[['bossGarlic', 'bossOwl', 'bossClock'][i]](c, t, i === 2 ? 'sleep' : 'happy')); LW = 3.4;
+      if (boss) { at(c, X0, 236 - hop(1) * .5, .78, c => Art[WORLDS[i].bossArt](c, t, i === 2 ? 'sleep' : 'happy')); LW = 3.4; }
       rows.forEach(([y, s], r) => {
         P(c, ['#a86b9c', '#c27f8f', '#dc9b83'][r], c => rr(c, X0 - sp * per / 2 - 14 - r * 16, y - 3, sp * per + 28 + r * 32, 66, [10, 10, 0, 0]), 3.4);
         const list = this.fr.filter((_, k) => k % 3 === 2 - r); list.forEach((n, k) => at(c, X0 + (k - (list.length - 1) / 2) * sp, y - (n === 'book' || n === 'sunny' ? 10 : 0) - hop(k + r), s, c => Art[n](c, t, this.sing > .1 && !this.done ? 'sing' : 'happy', k + r), sin(beat * Math.PI / 2 + k) * .06));
@@ -201,14 +207,14 @@ const Game = (() => {
       at(c, px, 496, 1.3, c => Art.piano(c, t, { wings: 0, play: this.sing > .4 }));
       c.save(); c.translate(px + 146, 510 - this.jump * Math.abs(sin(t * 14)) * 14); c.scale(-1.4, 1.4); Art.dore(c, { t, ph: 0, run: 0, vy: 0, atk: this.sing, cos: save.cos, mood: 'happy' }); c.restore();
       Fx.draw(c); Scenes.curtain(c, W, ease(this.open), t);
-      if (!this.done) { const q = clamp((4.5 - this.s) * 2, 0, 1); if (q) { c.globalAlpha = q; txt(c, song.title, W / 2, 112, 54, '#ffe6b8'); c.globalAlpha = 1; } return; }
+      if (!this.done) { const q = clamp((4.5 - this.s) * 2, 0, 1); if (q) { c.globalAlpha = q; txt(c, song.title, W / 2, 104, 54, '#ffe6b8'); txt(c, '도레가 가장 잘 연주한 대목', W / 2, 156, 26); c.globalAlpha = 1; } return; }
       const q = ease(clamp(this.s / .45, 0, 1)), y = lerp(-320, 86, q);
       P(c, '#fffaf0', c => rr(c, W / 2 - 250, y, 500, 336, 30), 5.5);
       [0, 1, 2].forEach(k => star(c, W / 2 + (k - 1) * 92, y + 66 + (k === 1 ? -6 : 0), k < this.shown ? 43 : 36, k < this.shown ? '#ffc93a' : '#e6dbe9', 4.5, k < this.shown ? sin(t * 3 + k) * .1 : 0));
-      const L1 = W / 2 - 196; drawNote(c, L1 + 4, y + 158, 7, .95); txt(c, `연주한 음표 ${this.S.notes} / ${this.L.total}`, L1 + 40, y + 150, 30, OL, { align: 'left', sw: 0 });
+      const L1 = W / 2 - 196; drawNote(c, L1 + 4, y + 158, 7, .95); txt(c, `멜로디 ${this.pct}%  (${this.S.notes} / ${this.L.total})`, L1 + 40, y + 150, 30, OL, { align: 'left', sw: 0 });
       heart(c, L1 + 5, y + 200, 1.35, '#ff5d7a', 3); txt(c, `새 친구 ${this.S.friends.size} / ${this.L.foeTotal}`, L1 + 40, y + 201, 30, OL, { align: 'left', sw: 0 });
       clef(c, L1 + 5, y + 252, .68); txt(c, `숨은 높은음자리표 ${this.S.clefs.filter(Boolean).length} / 3`, L1 + 40, y + 252, 30, OL, { align: 'left', sw: 0 });
-      txt(c, this.gift > 0 ? `새 옷이 생겼어요: ${COSTUMES[save.cos].name}` : this.stars === 3 ? '완벽한 음악회였어요!' : this.pct < 80 ? '음표를 80%보다 많이 모으면 별이 더 반짝!' : '친구를 더 많이 사귀면 별이 더 반짝!', W / 2, y + 302, 24, '#8a3f74', { sw: 0 });
+      txt(c, this.gift > 0 ? `새 옷이 생겼어요: ${COSTUMES[save.cos].name}` : this.stars === 3 ? '완벽한 음악회였어요!' : this.pct < PASS ? '멜로디를 50% 넘게 연주하면 다음 곡이 열려요' : this.pct < 75 ? '멜로디 75%부터 별 두 개!' : '멜로디 92%부터 별 세 개!', W / 2, y + 302, 24, '#8a3f74', { sw: 0 });
     },
   };
 

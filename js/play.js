@@ -44,249 +44,250 @@ function keyIcon(c, x, y, s, k, on) {
 }
 
 const Play = (() => {
-  const GRAV = 1700, JUMP = 700;
-  let L, P1, B, beat, x, speed, camX, W, hard, S, shots, bad, pops, dawn, held, dist, shake, costume, wonT, bps, slow, keyGlow, hintNow;
+  const GRAV = 2100, JUMP = 725, FLAP = 665, GLIDE = .7, FEVER = 6;   // 한 번 뛰면 꼭 한 칸(125), 공중에서 한 번 더 뛰면 두 칸
+  let L, V, P1, B, beat, x, speed, camX, W, S, shots, bad, pops, dawn, held, shake, costume, wonT, bps, slow, keyGlow, hintNow, lv;
 
   /* ---------- 시작 / 이어하기 ---------- */
   function start(idx, o) {
-    hard = o.hard; costume = o.cos; L = buildLevel(idx, hard);
-    S = { notes: 0, friends: new Map(), clefs: [0, 0, 0], falls: 0, noteLog: [], combo: 0, best: 0, cp: 0 };
-    if (o.clefs) S.old = o.clefs;
+    lv = o.lv; costume = o.cos; L = buildLevel(idx, lv); V = L.V;
+    S = { notes: 0, seen: 0, friends: new Map(), clefs: [0, 0, 0], falls: 0, noteLog: [], combo: 0, best: 0, cp: 0, rests: 0 };
     begin(0);
   }
-  function begin(chunk, bossAgain) {
-    beat = chunk * L.bpc + .001; slow = 0; bps = L.def.song.bpm / 60; dawn = 0; wonT = 0;
-    P1 = { y: GY, vy: 0, ground: true, flaps: 1, coy: 0, buf: 0, glide: 0, bat: 0, inv: chunk ? 2 : 0, hp: hard ? 3 : 5, max: hard ? 3 : 5, charge: 0, atk: 0, cool: 0, ph: 0, mood: 'open', moodT: 0, mode: 'run', modeT: 0, gauge: P1 ? Math.min(P1.gauge, 60) : 0, lastKey: -1 };
+  function begin(at, bossAgain) {
+    beat = at + .001; slow = 0; bps = L.bpsAt(beat); dawn = 0; wonT = 0;
+    P1 = { y: GY, vy: 0, ground: true, flaps: 1, coy: 0, buf: 0, glide: 0, bat: 0, inv: at ? 1.6 : 0, hp: V.hp, max: V.hp, charge: 0, atk: 0, cool: 0, ph: 0, mood: 'open', moodT: 0, mode: 'run', modeT: 0, gauge: P1 && at ? P1.gauge * .5 : 0 };
     if (!bossAgain) B = null;
-    shots = []; bad = []; pops = []; keyGlow = new Map(); held = { A: 0, B: 0 }; shake = 0; hintNow = null; dist = 0; Fx.list = [];
-    Music.start(L.def.song, { introBeats: L.def.intro, at: beat, loop: true });
+    shots = []; bad = []; pops = []; keyGlow = new Map(); held = { A: 0, B: 0 }; shake = 0; hintNow = null; Fx.list = [];
+    Music.start(L.def.song, { introBeats: L.intro, at: beat, loop: !!L.def.boss });
     if (B) Music.heat = 1;
     x = beat * L.ppb;
   }
   function retry() {                       // 쉬고 나서 이어 달리기: 지나온 기록은 그대로
-    if (B) { begin(L.endBeat / L.bpc, true); B.state = 'fight'; B.next = Math.ceil(beat) + 6; return; }
-    const cp = S.cp, idx = L.idx; L = buildLevel(idx, hard);
-    const b0 = cp * L.bpc;
+    S.rests++; S.combo = 0;
+    if (B) { begin(beat + .5, true); for (const n of L.notes) if (n.x < x + 60 && !n.got) n.got = 2; B.state = 'fight'; B.mood *= .7; B.next = Math.ceil(beat) + 6; return; }
+    const b0 = L.checks[S.cp]; L = buildLevel(L.idx, lv);
     for (const n of L.notes) if (n.b < b0) n.got = 2;
-    S.notes = S.noteLog.filter(i => L.notes[i].b < b0).length; S.noteLog = S.noteLog.filter(i => L.notes[i].b < b0);
+    S.noteLog = S.noteLog.filter(i => L.notes[i].b < b0); S.notes = S.noteLog.length; S.seen = L.notes.filter(n => n.b < b0).length;
     L.foes = L.foes.filter(f => f.x > b0 * L.ppb); L.items = L.items.filter(q => q.x > b0 * L.ppb && !(q.kind === 'clef' && S.clefs[q.n]));
-    begin(cp);
+    S.stuck = S.stuckAt === S.cp ? S.stuck + 1 : 1; S.stuckAt = S.cp;
+    begin(b0);
+    if (S.stuck >= 3) { const k1 = (L.checks[S.cp + 1] || L.endBeat) * L.ppb / L.keyW; for (const k of [...L.gaps]) if (k < k1) L.gaps.delete(k); Fx.add({ kind: 'text', text: '아기 박쥐들이 구멍을 메워 줬어요', x: x + W * .3, y: 190, vx: speed, col: '#e2ccff', size: 32, life: 3 }); }   // 같은 자리에서 세 번 쉬면 살짝 도와준다
   }
 
   /* ---------- 버튼 ---------- */
   function press(k) {
     held[k] = 1;
-    if (k === 'A') P1.buf = .13;
+    if (k === 'A') P1.buf = .12;
     else { P1.charge = 0.001; shoot(1); }
   }
   function release(k) {
     held[k] = 0;
-    if (k === 'A') { if (P1.vy < -330 && P1.mode === 'run' && !P1.boost) P1.vy *= .55; }
-    else { if (P1.charge >= .6) shoot(4); P1.charge = 0; }
+    if (k === 'B') { if (P1.charge >= .6) shoot(4); P1.charge = 0; }
   }
   const tone = (base, i) => Music.tones(beat, base, 5)[i % 5];
   let shotN = 0;
-  function shoot(dmg) {
+  function shoot(dmg) {                    // 소리는 짝짝이(캐스터네츠)처럼. 가락은 음표를 먹을 때만 난다
     if (P1.mode === 'carry') return;
-    if (dmg === 1 && (P1.cool > 0 || shots.filter(s => !s.big && !s.auto).length >= 3)) return;
-    P1.cool = .15; P1.atk = 1; const m = tone(74, shotN++);
-    const y = P1.y - 44;
-    if (dmg > 1) { shots.push({ x: x + 40, y, vy: 0, big: 1, dmg: 5, r: 34, t: 0, pc: 4, hit: new Set() }); Snd.fx.chord(Music.tones(beat, 60, 4)); Fx.burst('star', x + 40, y, 8, '#ffe04a', 150); }
-    else { shots.push({ x: x + 36, y, vy: 0, dmg: 1, r: 15, t: 0, pc: m % 12 }); Snd.fx.shoot(m); }
+    if (dmg === 1 && (P1.cool > 0 || shots.filter(s => !s.big && !s.auto).length >= 2)) return;
+    P1.cool = .2; P1.atk = 1; const y = P1.y - 40;
+    if (dmg > 1) { shots.push({ x: x + 40, y, vy: 0, big: 1, dmg: 3, r: 34, t: 0, pc: 4, hit: new Set() }); Snd.fx.chord(Music.tones(beat, 48, 3)); Fx.burst('star', x + 40, y, 8, '#ffe04a', 150); }
+    else { shots.push({ x: x + 36, y, vy: 0, dmg: 1, r: 15, t: 0, pc: [0, 2, 4, 5, 7, 9, 11][shotN++ % 7] }); Snd.fx.shoot(); }
   }
+
+  /* ---------- 움직임. 점검 도구도 이 함수를 그대로 쓴다 ---------- */
+  function phys(p, dt, X, A) {             // 결과: 1 뜀, 2 날갯짓, 4 착지, 8 구멍에 빠짐
+    let ev = 0; p.buf -= dt; p.coy -= dt;
+    if (p.buf > 0 && (p.ground || p.coy > 0)) { p.vy = -JUMP; p.ground = false; p.coy = p.buf = 0; ev = 1; }
+    else if (p.buf > 0 && p.flaps > 0) { p.vy = -FLAP; p.flaps--; p.buf = 0; ev = 2; }
+    const py = p.y; p.vy += GRAV * dt;
+    if (A && p.vy > 60 && p.glide < GLIDE) { p.glide += dt; p.vy = Math.min(p.vy, 110); p.soft = 1; } else p.soft = 0;
+    p.vy = Math.min(p.vy, 950); p.y += p.vy * dt; if (p.y < 104) { p.y = 104; p.vy = Math.max(0, p.vy); }
+    const was = p.ground; p.ground = false; p.on = null;
+    const land = y => { p.y = y; if (!was) ev |= 4; p.vy = 0; p.ground = true; p.flaps = 1; p.glide = 0; p.coy = .09; };
+    if (p.vy >= 0) {
+      for (const q of L.plats) if (X > q.x - 12 && X < q.x + q.w + 12 && py <= GY - q.h + 4 && p.y >= GY - q.h) { land(GY - q.h); p.on = q; break; }
+      if (!p.ground && py <= GY + 6 && p.y >= GY && (L.solid(X - 15) || L.solid(X + 15))) land(GY);
+    }
+    if (p.y > GY + 90) ev |= 8;
+    return ev;
+  }
+  const inTier = (p, n, tol) => Math.abs(GY - p.y - n.t * TIER) < tol;             // 그 음표의 층에 올라와 있나?
+  const foeY = f => GY - f.h - 26 - (f.air ? sin(Game.t * 3 + f.seed) * 6 : 0);
+  const touchFoe = (p, f, X) => { const dx = Math.abs(f.x - X), dy = Math.abs(foeY(f) - (p.y - 34)); return dx < 38 && dy < 48 ? (p.vy > 40 && p.y < foeY(f) + 8 ? 2 : dx < 30 && dy < 42 ? 1 : 0) : 0; };
+  const touchThorn = (p, q, X) => Math.abs(q.x - X) < 26 && GY - p.y - q.h < 28 && GY - p.y - q.h > -30;
 
   /* ---------- 사건 ---------- */
   function say(text, X, y, col = '#fffaf0', size = 34, life = .7) { Fx.add({ kind: 'text', text, x: X, y, vy: -70, vx: speed * .55, col, size, life }); }
   function befriend(f, how) {
     if (f.happy) return;
     f.happy = .001; S.friends.set(f.id, f.type); P1.gauge += 2;
-    Snd.fx.friend(Music.tones(beat, 76, 4)); Fx.burst('heart', f.x, GY - f.h - 34, 6, ['#ff5d7a', '#ff9db0'], 150);
+    Snd.fx.friend(); Fx.burst('heart', f.x, GY - f.h - 34, 6, ['#ff5d7a', '#ff9db0'], 150);
     if (how === 'stomp') Snd.fx.stomp();
   }
-  function hurt() {
-    if (P1.inv > 0 || P1.mode !== 'run' || (B && B.state === 'won')) return;
-    P1.hp--; P1.inv = hard ? 1.7 : 2.3; P1.mood = 'hurt'; P1.moodT = .7; P1.charge = 0; S.combo = 0; shake = calm ? 0 : .3;
+  function hurt(force) {
+    if (!force && (P1.inv > 0 || P1.mode !== 'run') || (B && B.state === 'won')) return;
+    P1.hp--; P1.inv = V.inv; P1.mood = 'hurt'; P1.moodT = .7; P1.charge = 0; P1.gauge = Math.max(0, P1.gauge - 12); S.combo = 0; shake = calm ? 0 : .3;
     Snd.fx.hurt(); Fx.burst('star', x, P1.y - 50, 7, ['#ffd24a', '#fff'], 190);
+    if (B && B.state === 'fight') B.mood = Math.max(0, B.mood - (S.rests > 2 ? 0 : V.hit));   // 여러 번 쉬었으면 봐준다
     if (P1.hp <= 0) Game.rest();
   }
   function fever() {
-    P1.mode = 'fever'; P1.modeT = 9; P1.gauge = 0; P1.vy = -200; P1.y = Math.min(P1.y, GY - 60); Snd.fx.fever();
+    P1.mode = 'fever'; P1.modeT = FEVER; P1.gauge = 0; P1.vy = -160; P1.y = Math.min(P1.y, GY - 60); Snd.fx.fever();
     say('피아노 타임!', x + 150, 210, '#ffdc4a', 54, 1.3); Fx.burst('star', x, P1.y - 30, 14, NOTE_COLORS, 260);
   }
-  function getNote(n) {
+  function getNote(n) {                    // 여기서만 가락이 울린다
     n.got = 1; S.combo++; S.best = Math.max(S.best, S.combo);
-    if (n.main) { S.notes++; S.noteLog.push(n.i); }
+    if (n.main) { S.notes++; S.seen++; S.noteLog.push(n.i); }
     if (P1.mode !== 'fever') P1.gauge++;
-    if (Snd.ok()) {
-      const t = Music.timeAt(n.b, beat, bps), v = .5;
-      Snd.I.piano(n.m, t, v, Math.max(.25, n.d / bps), Snd.music);
-      Snd.I.bell(n.m + 12, t, n.oct ? .1 : .055, .2, Snd.music);
-    }
-    keyGlow.set(Math.floor(n.x / L.keyW), { t: 1.3, pc: n.pc, name: 1 });
+    if (Snd.ok()) Snd.I.lead(n.m, Music.timeAt(n.b, beat, bps), Math.max(.22, n.d / bps));
+    const on = n.t && L.plats.find(q => q.t === n.t && n.x > q.x - 20 && n.x < q.x + q.w + 20);
+    if (on) { on.glow = 1; on.pc = n.pc; on.dip = 1; } else if (!n.t) keyGlow.set(Math.floor(n.x / L.keyW), { t: 1.3, pc: n.pc, name: 1 });
     pops.push({ x: n.x, y: GY - n.h - 34, pc: n.pc, t: 0 });
     Fx.burst('puff', n.x, GY - n.h, 4, NOTE_COLORS[n.pc], 110, { g: 0, life: .35 });
-    if (S.combo === 20 || S.combo === 50 || S.combo % 100 === 0) say({ 20: '좋아요!', 50: '멋져요!' }[S.combo] || '브라보!', x + 130, 180, '#ffdc4a', 46, 1.1);
+    if (B && B.state === 'fight') bossHit(1, bossX() - 30, GY - B.h - 90, 1);
+    if (S.combo === 20 || S.combo === 50 || S.combo % 100 === 0) say({ 20: '좋아요!', 50: '멋져요!' }[S.combo] || '브라보!', x + 130, 150, '#ffdc4a', 46, 1.1);
   }
+  const rate = () => S.seen ? Math.floor(S.notes / S.seen * 100) : 100;
 
-  /* ---------- 대장 ---------- */
+  /* ---------- 대장: 곡의 뒷부분이 되풀이되는 동안 가락을 들려주면 기분이 풀린다 ---------- */
+  const LOWK = ['clove', 'inkball', 'gear'], HIGHK = ['stink', 'shh', 'ray'];
+  const MOVES = [['aim', 'aim', 'lob', 'high'], ['aim', 'high', 'two', 'aim', 'lob'], ['aim', 'two', 'lob', 'two', 'high']];
   function bossStart() {
-    B = { d: L.def.boss, mood: 0, max: L.def.boss.max[hard ? 1 : 0], sx: W + 170, h: 40, t: 0, state: 'enter', say: null, next: 0, i: 0, tele: 0, half: 0, pop: 0, flash: 0 };
-    B.next = Math.ceil(beat) + (L.idx === 1 ? 12 : 8); Music.heat = 1;
-    if (L.idx === 2) Snd.fx.ring();
+    B = { d: L.def.boss, w: L.def.world, mood: 0, max: Math.round(L.loopNotes * V.boss), sx: W + 170, h: 40, t: 0, state: 'enter', say: null, next: Math.ceil(beat) + 8, i: 0, tele: 0, half: 0, flash: 0 };
+    Music.heat = 1; if (B.w === 2) Snd.fx.ring();
   }
   const bossX = () => camX + B.sx;
   function bossMove(kind) {
-    const X = bossX() - 60, i = L.idx, lowK = ['clove', 'inkball', 'gear'][i], highK = ['stink', 'shh', 'ray'][i];
-    const low = dx => bad.push({ kind: lowK, x: X + dx, y: GY - 22, vx: -105, vy: 0, g: 0, r: 20, t: 0 });
-    if (kind === 'low') low(0);
-    else if (kind === 'two') { low(0); low(speed * .95); }
-    else if (kind === 'high') bad.push({ kind: highK, x: X, y: GY - 132, vx: -120, vy: 0, g: 0, r: 25, t: 0 });
-    else if (kind === 'lob') bad.push({ kind: lowK, x: X, y: GY - 150, vx: -40, vy: -460, g: 1150, r: 20, t: 0, land: 1 });
-    [Snd.fx.boing, Snd.fx.shh, Snd.fx.ring][i]();
+    const X = bossX() - 60, w = B.w, arrive = x + speed * (X - x) / (speed + 110), n = L.notes.find(n => n.x > arrive - 30), base = (n ? n.t : 0) * TIER;   // 도레가 지나갈 층을 노린다
+    const shot = dx => bad.push({ kind: LOWK[w], x: X + dx, y: GY - B.h - 70, to: GY - base - 24, vx: -110, vy: 0, g: 0, r: 20, t: 0 });
+    if (kind === 'aim') shot(0);
+    else if (kind === 'two') { shot(0); shot(speed * .8); }
+    else if (kind === 'high') bad.push({ kind: HIGHK[w], x: X, y: GY - B.h - 90, to: GY - base - 142, vx: -130, vy: 0, g: 0, r: 25, t: 0 });
+    else if (kind === 'lob') bad.push({ kind: LOWK[w], x: X, y: GY - 170, vx: -40, vy: -480, g: 1150, r: 20, t: 0, land: 1 });
+    [Snd.fx.boing, Snd.fx.shh, Snd.fx.ring][w]();
   }
-  function bossHit(d, sx, sy) {
+  function bossHit(d, sx, sy, quiet) {
     if (B.state !== 'fight') return;
-    B.mood = Math.min(B.max, B.mood + d); B.flash = .18; Snd.fx.poke();
-    Fx.burst('heart', sx, sy, d > 1 ? 6 : 2, ['#ff5d7a', '#ffb0c0'], 140);
-    if (!B.half && B.mood >= B.max / 2) { B.half = 1; B.say = { s: B.d.half, t: 3.4 }; B.next = Math.max(B.next, Math.ceil(beat) + 5); }
+    B.mood = Math.min(B.max, B.mood + d); B.flash = .18; if (!quiet) Snd.fx.poke();
+    Fx.burst('heart', sx, sy, d > 1 ? 5 : 1, ['#ff5d7a', '#ffb0c0'], 140);
+    if (!B.half && B.mood >= B.max / 2) { B.half = 1; B.say = { s: B.d.half, t: 3.4 }; B.next = Math.max(B.next, Math.ceil(beat) + 4); }
     if (B.mood >= B.max) {
       B.state = 'won'; B.say = { s: B.d.bye, t: 6 }; wonT = 0; Snd.fx.clef(); Snd.fx.cheer(); Fx.confetti(W, camX, 70);
       for (const q of bad) Fx.burst('note', q.x, q.y, 3, 0, 160, { pc: [0, 4, 7][Math.random() * 3 | 0], life: .9 });
       bad = []; P1.mood = 'happy'; P1.moodT = 9; P1.charge = 0;
-      if (L.idx === 2) { slow = 1; Music.start(Songs.lullaby, { introBeats: Math.ceil(beat) + 1, at: beat, loop: true }); }   // 자장가로 바뀐다
+      if (B.w === 2) { slow = 1; Music.start(Songs.lullaby, { introBeats: Math.ceil(beat) + 1, at: beat, loop: true }); }   // 자장가로 바뀐다
     }
   }
   function bossUpdate(dt) {
     B.t += dt; B.flash = Math.max(0, B.flash - dt); B.tele = Math.max(0, B.tele - dt);
-    B.sx = lerp(B.sx, W - (W < 800 ? 118 : 150), 1 - Math.exp(-dt * 2.4));
+    B.sx = lerp(B.sx, W - (W < 800 ? 108 : 140), 1 - Math.exp(-dt * 2.4));
     if (B.state === 'enter' && B.t > .9) { B.state = 'fight'; B.say = { s: B.d.hi, t: 3.6 }; }
     if (B.say && (B.say.t -= dt) <= 0) B.say = null;
-    const hTo = B.state === 'won' ? 8 : 34 + 46 * sin(B.t * .95); B.h = lerp(B.h, hTo, 1 - Math.exp(-dt * 3));
+    const hTo = B.state === 'won' ? 8 : 60 + 56 * sin(B.t * .95); B.h = lerp(B.h, hTo, 1 - Math.exp(-dt * 3));
     if (B.state === 'fight') {
-      const spb = 1 / bps;
-      if (B.next - beat < .9 && B.tele <= 0 && !B.warned) { B.tele = .9 * spb; B.warned = 1; }
-      if (beat >= B.next) { bossMove(B.d.moves[B.i++ % B.d.moves.length]); B.warned = 0; B.next += B.d.every[hard ? 1 : 0] * (B.half && hard ? .8 : 1); }
-      if (P1.hp <= 2 && !L.items.some(q => q.kind === 'juice' && q.x > x) && B.t % 9 < dt) L.items.push({ kind: 'juice', x: x + W, h: 60 });
+      if (B.next - beat < .9 && B.tele <= 0 && !B.warned) { B.tele = .9 / bps; B.warned = 1; }
+      if (beat >= B.next) { const m = MOVES[B.w]; bossMove(m[B.i++ % m.length]); B.warned = 0; B.next += Math.max(2, Math.round(B.d.every * V.every * (B.half ? .8 : 1))); }
+      if (P1.hp <= 1 && !L.items.some(q => q.kind === 'juice' && !q.got && q.x > x) && B.t - (B.juice || -99) > 14) { B.juice = B.t; const n = L.notes.find(n => n.x > x + W); L.items.push({ kind: 'juice', x: n ? n.x + 30 : x + W, h: (n ? n.t : 0) * TIER + 64 }); }
     }
-    if (B.state === 'won') { wonT += dt; if (wonT > .5 && Math.random() < dt * 5) Fx.add({ kind: 'heart', x: bossX() + (Math.random() - .5) * 120, y: GY - 150 - B.h, vy: -60, vx: speed, col: '#ff7f96', s: 1, life: 1.2 }); if (wonT > (L.idx === 2 ? 7.5 : 5)) Game.concert(L, S, B); }
+    if (B.state === 'won') { wonT += dt; if (wonT > .5 && Math.random() < dt * 5) Fx.add({ kind: 'heart', x: bossX() + (Math.random() - .5) * 120, y: GY - 150 - B.h, vy: -60, vx: speed, col: '#ff7f96', s: 1, life: 1.2 }); if (wonT > (B.w === 2 ? 7.5 : 5)) Game.concert(L, S, B); }
   }
 
   /* ---------- 매 순간 ---------- */
   function update(dt, viewW) {
-    W = viewW; const s = L.def.song, px = Math.max(150, W * .23);
-    const pr = clamp((beat - L.def.intro) / s.len, 0, 1);
-    const target = slow ? 1.27 : s.bpm / 60 * (1 + (s.accel || 0) * pr); bps = slow ? lerp(bps, target, dt * 2) : target;
-    beat += dt * bps; x = beat * L.ppb; speed = L.ppb * bps; camX = x - px; dist += speed * dt;
+    W = viewW; const s = L.def.song, px = Math.max(140, W * .2), pr = clamp((beat - L.intro) / s.len, 0, 1), target = slow ? 1.27 : L.bpsAt(beat);
+    bps = slow ? lerp(bps, target, dt * 2) : target;
+    beat += dt * bps; x = beat * L.ppb; speed = L.ppb * bps; camX = x - px;
     Music.update(beat, bps);
-    while (L.built * L.W < camX + W + L.W) L.build(L.built);
-    for (const c of L.checks) if (c > S.cp && beat > c * L.bpc) S.cp = c;
-    if (!B && beat >= L.endBeat) bossStart();
+    L.checks.forEach((b, i) => { if (i > S.cp && beat > b) S.cp = i; });
+    if (!B && beat >= L.endBeat) { if (L.def.boss) bossStart(); else { Game.concert(L, S, null); } }
+    if (L.def.boss && !(B && B.state === 'won')) L.extend(camX + W * 2.5);
     if (B) bossUpdate(dt);
-    dawn = L.idx === 2 ? (B && B.state === 'won' ? Math.max(0, dawn - dt * .35) : B ? Math.max(dawn, .75) : pr * .75) : 0;
+    dawn = L.idx === 8 ? (B && B.state === 'won' ? Math.max(0, dawn - dt * .35) : B ? Math.max(dawn, .75) : pr * .75) : 0;
     shake = Math.max(0, shake - dt);
 
     /* 도레 */
-    const p = P1; p.inv = Math.max(0, p.inv - dt); p.cool -= dt; p.atk = Math.max(0, p.atk - dt * 6); p.bat = Math.max(0, p.bat - dt); p.modeT -= dt; p.buf -= dt;
+    const p = P1; p.inv = Math.max(0, p.inv - dt); p.cool -= dt; p.atk = Math.max(0, p.atk - dt * 6); p.bat = Math.max(0, p.bat - dt); p.modeT -= dt;
     if ((p.moodT -= dt) <= 0) p.mood = 'open';
     if (held.B && p.charge > 0) { const o = p.charge; p.charge += dt; if (o < .6 && p.charge >= .6) Snd.fx.charged(); }
     if (p.mode === 'fever') {
-      p.vy = clamp(p.vy + (held.A ? -1500 : 1050) * dt, -330, 330); p.y += p.vy * dt;
-      if (p.y < 168) { p.y = 168; p.vy = Math.max(0, p.vy); } if (p.y > GY - 44) { p.y = GY - 44; p.vy = Math.min(0, p.vy); }
-      const half = Math.floor(beat * 2); if (half !== p.half) { p.half = half; if (half % 2 === 0) for (const d of [-90, 0, 90]) shots.push({ x: x + 90, y: p.y - 30, vy: d, dmg: 1, r: 15, t: 0, pc: tone(72, half / 2) % 12, auto: 1 }); }
-      if (p.modeT <= 0) { p.mode = 'run'; p.vy = -420; p.inv = 1.3; p.flaps = 1; p.ground = false; p.boost = 1; Snd.fx.feverEnd(); Fx.burst('star', x, p.y, 10, '#c9a6ff', 220); }
-    } else if (p.mode === 'carry') {
-      p.y = lerp(p.y, GY - 165, 1 - Math.exp(-dt * 7)); p.vy = 0;
-      if (p.modeT < 0 && L.solid(x - 24) && L.solid(x + 34)) { p.mode = 'run'; p.flaps = 1; p.ground = false; }
+      p.buf = 0; p.vy = clamp(p.vy + (held.A ? -1700 : 1250) * dt, -360, 360); p.y += p.vy * dt;
+      if (p.y < 150) { p.y = 150; p.vy = Math.max(0, p.vy); } if (p.y > GY - 34) { p.y = GY - 34; p.vy = Math.min(0, p.vy); }
+      if (p.modeT <= 0) { p.mode = 'run'; p.vy = -200; p.inv = 1.2; p.flaps = 1; p.ground = false; p.glide = 0; Snd.fx.feverEnd(); Fx.burst('star', x, p.y, 10, '#c9a6ff', 220); }
+    } else if (p.mode === 'carry') {       // 아기 박쥐가 바닥까지만 데려다준다. 위 칸은 스스로 뛰어서!
+      p.y = lerp(p.y, GY - 44, 1 - Math.exp(-dt * 9)); p.vy = 0; p.buf = 0;
+      if (p.modeT < 0 && L.solid(x - 24) && L.solid(x + 34)) { p.mode = 'run'; p.flaps = 1; p.ground = false; p.glide = 0; p.coy = .5; }   // 내려 주자마자 눌러도 제대로 뛴다
     } else {
-      if (p.buf > 0 && (p.ground || p.coy > 0)) { p.vy = -JUMP; p.ground = false; p.coy = p.buf = 0; p.boost = 0; Snd.fx.jump(); Fx.burst('puff', x, p.y, 5, 'rgba(255,255,255,.8)', 80, { g: 0 }); if (!held.A) p.vy *= .8; }
-      else if (p.buf > 0 && p.flaps > 0) { p.vy = -JUMP * .86; p.flaps--; p.buf = 0; p.bat = .7; p.boost = 1; Snd.fx.flap(); Fx.burst('puff', x, p.y - 20, 6, '#c9a6ff', 110, { g: 0 }); }
-      const py = p.y; p.vy += GRAV * dt;
-      if (held.A && p.vy > 60 && p.glide < 1.5) { p.glide += dt; p.vy = Math.min(p.vy, 105); p.bat = Math.max(p.bat, .08); }
-      p.vy = Math.min(p.vy, 900); p.y += p.vy * dt; p.coy -= dt;
-      const was = p.ground; p.ground = false;
-      const land = y => { p.y = y; if (!was) { Fx.burst('puff', x, y, 4, 'rgba(255,255,255,.8)', 70, { g: 0 }); Snd.fx.land(tone(55, 1)); } p.vy = 0; p.ground = true; p.flaps = 1; p.glide = 0; p.boost = 0; p.coy = .11; };
-      if (p.vy >= 0) {
-        for (const q of L.plats) if (x > q.x - 14 && x < q.x + q.w + 14 && py <= GY - q.h + 4 && p.y >= GY - q.h) { land(GY - q.h); p.plat = q; q.dip = 1; break; }
-        if (!p.ground && py <= GY + 6 && p.y >= GY && (L.solid(x - 15) || L.solid(x + 15))) land(GY);
-      }
-      if (p.y > GY + 95) {                 // 구멍에 빠지면 아기 박쥐들이 구해 준다
-        p.mode = 'carry'; p.modeT = .5; S.falls++; Snd.fx.rescue(); p.inv = Math.max(p.inv, 0);
-        if (hard) { p.mode = 'run'; p.inv = 0; hurt(); p.mode = 'carry'; } p.inv = 2; p.mood = 'happy'; p.moodT = 1;
-        say('구해 줄게!', x + 150, GY - 250, '#e2ccff', 30, 1.1);
+      const ev = phys(p, dt, x, held.A);
+      if (ev & 1) { Snd.fx.jump(); Fx.burst('puff', x, p.y, 5, 'rgba(255,255,255,.8)', 80, { g: 0 }); }
+      if (ev & 2) { p.bat = .6; Snd.fx.flap(); Fx.burst('puff', x, p.y - 20, 6, '#c9a6ff', 110, { g: 0 }); }
+      if (p.soft) p.bat = Math.max(p.bat, .08);
+      if (ev & 4) { Fx.burst('puff', x, p.y, 4, 'rgba(255,255,255,.8)', 70, { g: 0 }); Snd.fx.land(); if (p.on) p.on.dip = 1; }
+      if (ev & 8) {                        // 구멍에 빠지면 아기 박쥐들이 구해 준다 (하트 하나)
+        S.falls++; Snd.fx.rescue(); if (p.inv <= 0 || lv) hurt(1); if (p.hp <= 0) return;
+        p.mode = 'carry'; p.modeT = .45; p.inv = V.inv + .4; say('구해 줄게!', x + 150, GY - 250, '#e2ccff', 30, 1.1);
       }
     }
-    if (p.ground && p.y >= GY - 1) { const k = Math.floor(x / L.keyW); if (k !== p.lastKey) { p.lastKey = k; const g = keyGlow.get(k); if (!g) keyGlow.set(k, { t: .4, pc: [0, 2, 4, 5, 7, 9, 11][((k % 7) + 7) % 7] }); } }
-    p.ph += dt * (slow ? 9 : 15); p.gauge = Math.min(p.gauge, 75);
-    const roomy = B ? B.state === 'fight' : L.endBeat - beat > 6;
-    if (p.gauge >= 75 && p.mode === 'run' && roomy) fever();
+    p.ph += dt * (slow ? 9 : 16); p.gauge = Math.min(p.gauge, V.fever);
+    if (p.gauge >= V.fever && p.mode === 'run' && (B ? B.state === 'fight' : L.endBeat - beat > 8 * bps)) fever();
     for (const [k, g] of keyGlow) if ((g.t -= dt * 1.7) <= 0) keyGlow.delete(k);
-    for (const q of L.plats) if (q.dip) q.dip = Math.max(0, q.dip - dt * 4);
-    const cy = p.y - (p.mode === 'fever' ? 30 : 40), fev = p.mode === 'fever';
+    for (const q of L.plats) { if (q.dip) q.dip = Math.max(0, q.dip - dt * 5); if (q.glow) q.glow = Math.max(0, q.glow - dt * 2.4); }
+    const fev = p.mode === 'fever', cy = p.y - (fev ? 30 : 40);
 
-    /* 음표: 박자에 딱 맞춰 소리가 난다 */
+    /* 음표: 같은 층에 있어야 먹을 수 있고, 먹으면 박자에 맞춰 그 음이 난다 */
     if (slow) L.notes = [];
     for (const n of L.notes) {
-      if (n.x < x - 60) { if (!n.got) { n.got = 3; if (n.main) S.combo = 0; if (Snd.ok()) Snd.I.bell(n.m, Snd.ctx.currentTime, .018, .2, Snd.music); } continue; }
-      if (n.x > camX + W + 40) break;
-      if (n.got) continue;
-      const dx = n.x - x;
-      if (fev && dx < 150) n.h = lerp(n.h, GY - cy, dt * 9);
-      if (dx < 26 && Math.abs(GY - n.h - cy) < (hard ? 50 : 62)) getNote(n);
+      if (n.x < x - 25) { if (!n.got) { n.got = 3; if (n.main) { S.combo = 0; S.seen++; } p.gauge = Math.max(0, p.gauge - V.slip); } continue; }
+      if (n.x > x + 40) break;
+      if (!n.got && p.mode !== 'carry' && n.x - x < 24 && (fev ? Math.abs(GY - n.h - cy) < 56 : inTier(p, n, V.tol))) getNote(n);
     }
-    for (const q of L.items) if (!q.got && Math.abs(q.x - x) < 40 && Math.abs(GY - q.h - cy) < (fev ? 150 : 62)) {
+    for (const q of L.items) if (!q.got && Math.abs(q.x - x) < 40 && p.mode !== 'carry' && Math.abs(GY - q.h - cy) < (fev ? 90 : 56)) {
       q.got = 1; const X = q.x, Y = GY - q.h;
       if (q.kind === 'clef') { S.clefs[q.n] = 1; Snd.fx.clef(); say('찾았다!', X + 40, Y - 30, '#ffdc4a', 40, 1); Fx.burst('star', X, Y, 14, ['#ffd24a', '#fff'], 240); }
       else { p.hp = Math.min(p.max, p.hp + 1); Snd.fx.heart(); say('꿀꺽! +1', X + 40, Y - 30, '#ff8f8a', 34, .9); Fx.burst('heart', X, Y, 8, '#ff5d5d', 180); }
     }
-    for (const d of L.drums) { d.sq = Math.max(0, d.sq - dt * 5); if (p.mode === 'run' && Math.abs(d.x - x) < 26 && p.y > GY - 36 && p.vy >= 0) { p.vy = -985; p.ground = false; p.y = GY - 34; p.flaps = 1; p.boost = 1; p.glide = 0; d.sq = 1; Snd.fx.drum(); Fx.burst('star', d.x, GY - 34, 8, '#ffe9a8', 180); } }
 
     /* 친구들 */
     for (const f of L.foes) {
       if (f.happy) { f.happy += dt; f.x += speed * .5 * dt; f.h += dt * (60 + f.happy * 220); continue; }
+      if (f.run && f.x0 > x) f.x = f.x0 + (f.x0 - x) * f.run;       // 마주 달려오는 친구: 제자리에서 딱 만난다
       f.poke = Math.max(0, f.poke - dt * 5);
       if (f.x < camX - 80 || f.x > camX + W + 60) continue;
-      const fy = GY - f.h - 26 - (f.air ? sin(Game.t * 3 + f.seed) * 8 : 0), dx = Math.abs(f.x - x), dy = Math.abs(fy - (p.y - 34));
-      if (fev ? dx < 80 && Math.abs(fy - cy) < 76 : false) befriend(f);
-      else if (p.mode === 'run' && dx < 40 && dy < 50) {
-        if (p.vy > 40 && p.y < fy + 8) { befriend(f, 'stomp'); p.vy = held.A ? -640 : -500; p.flaps = 1; p.boost = 1; p.glide = 0; p.ground = false; }
-        else if (dx < 32 && dy < 44) hurt();
-      }
+      if (fev) { if (Math.abs(f.x - x) < 80 && Math.abs(foeY(f) - cy) < 76) befriend(f); continue; }
+      const hit = p.mode === 'run' ? touchFoe(p, f, x) : 0;
+      if (hit === 2) { befriend(f, 'stomp'); p.vy = held.A ? -JUMP : -560; p.flaps = 1; p.glide = 0; p.ground = false; p.coy = 0; }
+      else if (hit) hurt();
     }
-    L.foes = L.foes.filter(f => f.h < 620);
+    L.foes = L.foes.filter(f => f.h < 700 && f.x > camX - 300);
     for (const q of L.thorns) {
       if (q.bloom) { q.bloom = Math.min(1, q.bloom + dt * 4); continue; }
-      const dx = Math.abs(q.x - x);
-      if (fev && dx < 60) { q.bloom = .01; continue; }
-      if (p.mode === 'run' && dx < 27 && p.y > GY - 30) hurt();
+      if (fev && Math.abs(q.x - x) < 60) { q.bloom = .01; continue; }
+      if (p.mode === 'run' && touchThorn(p, q, x)) hurt();
     }
 
-    /* 내가 쏜 음표 */
+    /* 내가 쏜 음악 */
     for (const s of shots) {
-      s.t += dt; s.x += (speed + (s.big ? 520 : 590)) * dt;
-      if (!s.auto || s.t > .25) {
-        let bestD = 1e9, ty = null; const reach = hard ? 80 : 170;
-        const see = (X, Y) => { const d = X - s.x; if (d > -10 && d < 430 && Math.abs(Y - s.y) < reach && d < bestD) { bestD = d; ty = Y; } };
-        for (const f of L.foes) if (!f.happy) see(f.x, GY - f.h - 26);
-        for (const q of bad) see(q.x, q.y);
-        for (const q of L.thorns) if (!q.bloom) see(q.x, GY - 20);
-        if (B && B.state === 'fight') see(bossX(), GY - B.h - 80);
-        if (ty !== null) s.vy = lerp(s.vy, clamp((ty - s.y) / Math.max(.1, bestD / 590), -420, 420), 1 - Math.exp(-dt * 14)); else s.vy *= .96;
-      }
+      s.t += dt; s.x += (speed + (s.big ? 520 : 620)) * dt;
+      let bestD = 1e9, ty = null; const reach = [66, 52, 44][lv];
+      const see = (X, Y) => { const d = X - s.x; if (d > -10 && d < 430 && Math.abs(Y - s.y) < reach && d < bestD) { bestD = d; ty = Y; } };
+      for (const f of L.foes) if (!f.happy) see(f.x, GY - f.h - 26);
+      for (const q of bad) see(q.x, q.y);
+      for (const q of L.thorns) if (!q.bloom) see(q.x, GY - q.h - 20);
+      if (ty !== null) s.vy = lerp(s.vy, clamp((ty - s.y) / Math.max(.1, bestD / 620), -380, 380), 1 - Math.exp(-dt * 14)); else s.vy *= .96;
       s.y += s.vy * dt; if (s.y > GY - 14) { s.y = GY - 14; s.vy = 0; }
       const gone = () => { if (!s.big) s.dead = 1; };
       for (const f of L.foes) if (!f.happy && !(s.hit && s.hit.has(f)) && Math.hypot(f.x - s.x, GY - f.h - 26 - s.y) < s.r + 26) {
         f.hp -= s.dmg; if (s.hit) s.hit.add(f); if (f.hp <= 0) befriend(f); else { f.poke = 1; Snd.fx.poke(); Fx.burst('star', s.x, s.y, 4, '#fff', 120); } gone(); break;
       }
-      if (!s.dead) for (const q of L.thorns) if (!q.bloom && Math.hypot(q.x - s.x, GY - 20 - s.y) < s.r + 24) { q.bloom = .01; Snd.fx.friend(Music.tones(beat, 79, 3)); Fx.burst('heart', q.x, GY - 26, 5, ['#ff9db0', '#fff'], 130); gone(); break; }
-      if (!s.dead) for (const q of bad) if (!q.dead && Math.hypot(q.x - s.x, q.y - s.y) < s.r + q.r) { q.dead = 1; P1.gauge++; Snd.fx.friend(Music.tones(beat, 79, 3)); Fx.burst('note', q.x, q.y, 3, 0, 170, { pc: s.pc, s: .7, life: .8 }); gone(); break; }
-      if (!s.dead && B && B.state === 'fight' && !(s.hit && s.hit.has(B)) && Math.hypot(bossX() - s.x, GY - B.h - 78 - s.y) < s.r + 66) { bossHit(s.auto ? .5 : s.dmg, s.x, s.y); if (s.hit) s.hit.add(B); gone(); }
+      if (!s.dead) for (const q of L.thorns) if (!q.bloom && Math.hypot(q.x - s.x, GY - q.h - 20 - s.y) < s.r + 24) { q.bloom = .01; Snd.fx.friend(); Fx.burst('heart', q.x, GY - q.h - 26, 5, ['#ff9db0', '#fff'], 130); gone(); break; }
+      if (!s.dead) for (const q of bad) if (!q.dead && Math.hypot(q.x - s.x, q.y - s.y) < s.r + q.r) { q.dead = 1; P1.gauge++; Snd.fx.friend(); Fx.burst('note', q.x, q.y, 3, 0, 170, { pc: s.pc, s: .7, life: .8 }); if (B) bossHit(2, bossX() - 30, GY - B.h - 90); gone(); break; }
+      if (!s.dead && B && B.state === 'fight' && !(s.hit && s.hit.has(B)) && Math.abs(bossX() - s.x) < s.r + 56 && s.y < GY - B.h + 10 && s.y > GY - B.h - 190) { bossHit(s.big ? 3 : .5, s.x, s.y); if (s.hit) s.hit.add(B); gone(); }
       if (s.t > 1.15 || s.x > camX + W + 60) s.dead = 1;
     }
     shots = shots.filter(s => !s.dead);
 
     /* 대장이 보낸 것 */
     for (const q of bad) {
-      q.t += dt; q.vy += q.g * dt; q.x += q.vx * dt; q.y += q.vy * dt;
+      q.t += dt; q.vy += q.g * dt; q.x += q.vx * dt; q.y += q.vy * dt; if (q.to !== undefined) q.y = lerp(q.y, q.to, 1 - Math.exp(-dt * 6));
       if (q.y > GY - q.r) { q.y = GY - q.r; if (q.land) { q.vy = q.vy > 200 ? -q.vy * .45 : 0; if (!q.vy) q.g = 0; } }
       if (fev) { if (Math.hypot(q.x - x, q.y - cy) < 90) { q.dead = 1; Fx.burst('star', q.x, q.y, 6, '#fff', 160); } }
       else if (p.mode === 'run' && Math.hypot(q.x - x, q.y - (p.y - 34)) < q.r + 19) { hurt(); q.dead = 1; }
@@ -294,14 +295,14 @@ const Play = (() => {
     }
     bad = bad.filter(q => !q.dead);
     for (const q of pops) q.t += dt; pops = pops.filter(q => q.t < .62);
-    hintNow = L.hints.find(q => x > q.x - 260 && x < q.x2 - 60) || null;
-    if (L.notes.length > 900) L.notes = L.notes.filter(n => n.x > camX - 200 || n.main);
+    hintNow = L.hints.find(q => x > q.x - 120 && x < q.x2 - 60) || null;
+    if (L.notes.length > 900) { L.notes = L.notes.filter(n => n.x > camX - 200 || n.main); L.plats = L.plats.filter(q => q.x + q.w > camX - 200); }
   }
 
   /* ---------- 그리기 ---------- */
   function keys(c, t) {
     const kw = L.keyW, k0 = Math.floor(camX / kw) - 1, k1 = Math.ceil((camX + W) / kw) + 1;
-    c.fillStyle = ['#23324f', '#3b1c30', '#352c5e'][L.idx]; c.fillRect(camX - 5, GY + 3, W + 10, H - GY);
+    c.fillStyle = ['#23324f', '#3b1c30', '#352c5e'][L.def.world]; c.fillRect(camX - 5, GY + 3, W + 10, H - GY);
     for (let k = k0; k < k1; k++) if (L.gaps.has(k)) {   // 건반 빠진 자리: 피아노 속 해머
       const X = k * kw, w = sin(t * 3 + k) * 3;
       c.fillStyle = 'rgba(255,240,220,.16)'; c.fillRect(X + kw * .44, GY + 46 + w, kw * .12, 70); c.beginPath(); c.ellipse(X + kw / 2, GY + 44 + w, 15, 11, 0, 0, TAU); c.fill();
@@ -317,10 +318,12 @@ const Play = (() => {
     }
     for (let k = k0; k < k1; k++) { const n = ((k % 7) + 7) % 7; if (n === 2 || n === 6 || L.gaps.has(k) || L.gaps.has(k + 1)) continue; const X = (k + 1) * kw, w = kw * .5; c.fillStyle = OL; c.beginPath(); rr(c, X - w / 2, GY - 3, w, 62, [3, 3, 8, 8]); c.fill(); c.fillStyle = '#54407a'; c.beginPath(); rr(c, X - w / 2 + 5, GY, w - 10, 50, [2, 2, 6, 6]); c.fill(); c.fillStyle = '#7d66a6'; c.fillRect(X - w / 2 + 8, GY + 4, 4, 36); }
   }
-  function plat(c, q, t) {
-    const y = GY - q.h + (q.dip || 0) * 5, f = sin(t * 9 + q.x);
-    for (const d of [0, 1]) { c.save(); c.translate(q.x + (d ? q.w - 4 : 4), y + 12); c.scale(d ? 1 : -1, 1); c.rotate(-.2 - f * .4); P(c, '#a27be0', c => { c.moveTo(-4, 5); c.quadraticCurveTo(8, -18, 27, -15); c.quadraticCurveTo(24, -6, 26, 2); c.quadraticCurveTo(16, 0, 11, 10); c.closePath(); }, 2.8); c.restore(); }
-    P(c, '#43305f', c => rr(c, q.x, y, q.w, 25, [5, 5, 10, 10])); c.fillStyle = '#7d66a6'; c.beginPath(); rr(c, q.x + 7, y + 4, q.w - 14, 6, 3); c.fill();
+  function plat(c, q, t) {                // 위층 검은 건반. 먹은 음의 색으로 물든다
+    const y = GY - q.h + (q.dip || 0) * 5, f = sin(t * 9 + q.x), two = q.t === 2;
+    for (const d of [0, 1]) { c.save(); c.translate(q.x + (d ? q.w - 4 : 4), y + 12); c.scale(d ? 1 : -1, 1); c.rotate(-.2 - f * .4); P(c, two ? '#e58fb0' : '#a27be0', c => { c.moveTo(-4, 5); c.quadraticCurveTo(8, -18, 27, -15); c.quadraticCurveTo(24, -6, 26, 2); c.quadraticCurveTo(16, 0, 11, 10); c.closePath(); }, 2.8); c.restore(); }
+    P(c, two ? '#6e2f5c' : '#43305f', c => rr(c, q.x, y, q.w, 25, [5, 5, 10, 10])); c.fillStyle = two ? '#a8588c' : '#7d66a6'; c.beginPath(); rr(c, q.x + 7, y + 4, q.w - 14, 6, 3); c.fill();
+    if (q.glow) { c.globalAlpha = q.glow; c.fillStyle = NOTE_COLORS[q.pc]; c.beginPath(); rr(c, q.x + 3, y + 2, q.w - 6, 20, [3, 3, 8, 8]); c.fill(); c.globalAlpha = 1; }
+    if (q.up && (lv === 0 || L.idx < 2)) { const k = (t * 1.5) % 1, X = q.x - 26; c.strokeStyle = OL; c.lineCap = c.lineJoin = 'round'; for (const [w, col] of [[10, OL], [5, '#ffdc4a']]) { c.lineWidth = w; c.strokeStyle = col; c.beginPath(); for (let i = 0; i < q.up; i++) { const Y = y + 62 - k * 16 - i * 20; c.moveTo(X - 13, Y); c.lineTo(X, Y - 13); c.lineTo(X + 13, Y); } c.stroke(); } }
   }
   function balloon(c, y, col) { c.strokeStyle = OL; c.lineWidth = 2.4; c.beginPath(); c.moveTo(0, y + 26); c.quadraticCurveTo(-5, y + 40, 0, y + 58); c.stroke(); PS(c, col, 'rgba(60,20,80,.3)', c => { c.moveTo(0, y + 26); c.bezierCurveTo(-30, y + 8, -24, y - 24, 0, y - 24); c.bezierCurveTo(24, y - 24, 30, y + 8, 0, y + 26); c.closePath(); }, 4, -4, 3); }
   function foe(c, f, t) {
@@ -362,54 +365,50 @@ const Play = (() => {
     const p = P1, song = L.def.song;
     for (let i = 0; i < p.max; i++) { const on = i < p.hp; heart(c, 32 + i * 38, 32, on && p.hp === 1 ? 1.35 + sin(t * 9) * .12 : 1.32, on ? '#ff5470' : 'rgba(42,26,58,.45)', 3.4); if (on) { c.fillStyle = 'rgba(255,255,255,.7)'; c.beginPath(); c.ellipse(26 + i * 38, 26, 4, 2.6, -.6, 0, TAU); c.fill(); } }
     // 피버 게이지: 음표를 모으면 색이 차오르는 작은 건반
-    const n = 14, kw = 14.5, gx = 16, gy = 58, f = p.mode === 'fever' ? p.modeT / 9 * n : p.gauge / 75 * n;
+    const n = 14, kw = 14.5, gx = 16, gy = 58, f = p.mode === 'fever' ? p.modeT / FEVER * n : p.gauge / V.fever * n;
     P(c, '#6b4a9c', c => rr(c, gx - 4, gy - 4, n * kw + 8, 32, 8), 3.4);
     for (let i = 0; i < n; i++) { c.fillStyle = i < f ? NOTE_COLORS[[0, 2, 4, 5, 7, 9, 11][i % 7]] : '#fffaf0'; c.beginPath(); rr(c, gx + i * kw + .8, gy, kw - 1.6, 24, [2, 2, 4, 4]); c.fill(); }
     c.fillStyle = OL; for (let i = 0; i < n - 1; i++) if (i % 7 !== 2 && i % 7 !== 6) c.fillRect(gx + (i + 1) * kw - 3.6, gy, 7.2, 13);
-    // 가운데: 오선 악보 위의 진행 표시 / 대장의 기분
-    const w = Math.min(300, W - 480), cx = W / 2 + 20, x0 = cx - w / 2;
-    if (!B) {
+    const w = Math.min(300, W - 480), cx = W / 2 + 20, x0 = cx - w / 2, pct = rate();
+    if (!B) {                              // 가운데: 오선 악보 위의 진행 표시
       c.strokeStyle = 'rgba(255,250,240,.8)'; c.lineWidth = 2; for (let i = 0; i < 5; i++) { c.beginPath(); c.moveTo(x0, 20 + i * 7); c.lineTo(x0 + w, 20 + i * 7); c.stroke(); }
       const pr = clamp(beat / L.endBeat, 0, 1); clef(c, x0 + 6, 32, .68, '#fffaf0');
-      L.items.forEach(q => { if (q.kind === 'clef' && !q.got) star(c, x0 + w * q.x / (L.endBeat * L.ppb), 34, 7, '#ffd24a', 2.4); });
-      at(c, x0 + w, 47, .3, c => Art[['bossGarlic', 'bossOwl', 'bossClock'][L.idx]](c, 0, 'grumpy')); LW = 3.4;
+      L.checks.forEach(b => { if (b) { c.fillStyle = beat > b ? '#ffdc4a' : 'rgba(255,250,240,.9)'; c.fillRect(x0 + w * b / L.endBeat - 2, 18, 4, 32); } });
+      if (L.def.boss) { at(c, x0 + w, 47, .3, c => Art[WORLDS[L.def.world].bossArt](c, 0, 'grumpy')); LW = 3.4; } else star(c, x0 + w, 34, 11, '#ffd24a', 3);
       at(c, x0 + w * pr, 36 + sin(t * 8) * 2, .8, c => Art.tinyBat(c, t, '#a27be0'));
-    } else {
+    } else {                               // 대장의 기분
       const m = B.mood / B.max, bw = Math.max(w, 220), bx = cx - bw / 2;
       txt(c, B.d.name, cx, 24, 25);
       P(c, 'rgba(42,26,58,.6)', c => rr(c, bx, 42, bw, 22, 11), 3.6); if (m > .02) { c.fillStyle = m < .5 ? '#ff9f3d' : '#ff6f91'; c.beginPath(); rr(c, bx + 4, 46, Math.max(14, (bw - 8) * m), 14, 7); c.fill(); }
-      heart(c, bx + bw * m, 53, 1.05 + B.flash * 2, '#ff5470', 3);
+      heart(c, bx + bw * m, 53, 1.05 + B.flash * 1.4, '#ff5470', 3); return;
     }
-    if (B) return;
-    drawNote(c, x0 + 14, 74, 4, .62); txt(c, S.notes, x0 + 32, 72, 23, '#fffaf0', { align: 'left' });
-    heart(c, x0 + 98, 71, .82, '#ff7f96', 2.8); txt(c, S.friends.size, x0 + 114, 72, 23, '#fffaf0', { align: 'left' });
-    [0, 1, 2].forEach(i => { c.globalAlpha = S.clefs[i] ? 1 : .4; clef(c, x0 + 176 + i * 22, 72, .5, S.clefs[i] ? '#ffd24a' : '#cbb8dd'); c.globalAlpha = 1; });
+    drawNote(c, x0 + 12, 76, 4, .62); txt(c, `멜로디 ${pct}%`, x0 + 34, 74, 24, pct >= 92 ? '#ffdc4a' : pct >= 50 ? '#fffaf0' : '#ffb3a8', { align: 'left' });
+    [0, 1, 2].forEach(i => { c.globalAlpha = S.clefs[i] ? 1 : .4; clef(c, x0 + 196 + i * 22, 74, .5, S.clefs[i] ? '#ffd24a' : '#cbb8dd'); c.globalAlpha = 1; });
   }
-  const HINT = { jump: ['A', '톡! 점프'], shoot: ['B', '톡! 음악 연주'], hold: ['A', '꾹 누르면 둥실둥실'], stomp: ['A', '점프해서 콩! 밟아도 좋아'], charge: ['B', '꾹 눌렀다 떼면 큰 화음'] };
+  const HINT = { eat: ['A', '음표를 먹으면 그 음이 연주돼요'], up: ['A', '높은 음은 위 칸에! 점프해서 올라가요'], shoot: ['B', '길을 막으면 음악을 들려줘요'] };
   function hint(c, t) {
-    if (!hintNow) return; const [k, s] = HINT[hintNow.kind], y = 158, hold = hintNow.kind === 'hold' || hintNow.kind === 'charge';
-    c.font = '32px Jua, sans-serif'; const w = c.measureText(s).width + 112, X = W / 2 - w / 2 + 20;
-    P(c, 'rgba(42,26,58,.82)', c => rr(c, X, y - 40, w, 80, 24), 0); keyIcon(c, X + 46, y - 2, .92, k, hold ? t % 1.6 < 1.1 : t % .7 < .3); txt(c, s, X + 86, y, 32, '#fffaf0', { align: 'left', sw: 0 });
+    if (!hintNow || (!S.cp && beat / bps < 3.1)) return; const [k, s] = HINT[hintNow.kind], y = 132;
+    c.font = '29px Jua, sans-serif'; const w = c.measureText(s).width + 112, X = W / 2 - w / 2 + 20;
+    P(c, 'rgba(42,26,58,.82)', c => rr(c, X, y - 36, w, 72, 24), 0); keyIcon(c, X + 46, y - 2, .8, k, t % .7 < .3); txt(c, s, X + 86, y, 29, '#fffaf0', { align: 'left', sw: 0 });
   }
   function banner(c) {
-    const s = beat / bps; if (S.cp || s > 4 || beat > 30) return;
-    const q = ease(clamp(s / .5, 0, 1)) * ease(clamp((4 - s) / .5, 0, 1)), y = 236, X = W / 2;
+    const s = beat / bps; if (S.cp || s > 3.2) return;
+    const q = ease(clamp(s / .5, 0, 1)) * ease(clamp((3.2 - s) / .5, 0, 1)), y = 236, X = W / 2;
     c.save(); c.translate((1 - q) * -W, 0); P(c, '#d4495e', c => rr(c, X - 250, y - 66, 500, 132, 26), 5); P(c, null, c => rr(c, X - 240, y - 56, 480, 112, 18), 0); c.strokeStyle = '#ffd24a'; c.lineWidth = 3; c.stroke();
-    txt(c, `${L.idx + 1}막  ${L.def.name}`, X, y - 20, 42, '#fffaf0'); drawNote(c, X - 118, y + 36, 7, .62); txt(c, `${L.def.song.title} (${L.def.song.by})`, X + 14, y + 30, 25, '#ffe6b8', { sw: 5 }); c.restore();
+    txt(c, L.def.song.title, X, y - 18, 46, '#fffaf0'); txt(c, `${L.def.song.by}, ${L.def.name}`, X, y + 34, 24, '#ffe6b8', { sw: 5 }); c.restore();
   }
   function draw(c, t) {
     const pr = B ? 1 : clamp(beat / L.endBeat, 0, 1), wake = B && B.state === 'won' ? 1 : clamp(S.notes / Math.max(1, L.total) * 1.5 + pr * .1, 0, 1);
-    Scenes.draw(c, L.idx, camX, W, dawn, wake, t);
+    Scenes.draw(c, L.def.world, camX, W, dawn, wake, t);
+    if (L.def.tint) { c.globalAlpha = .2; c.fillStyle = L.def.tint; c.fillRect(0, 0, W, GY); c.globalAlpha = 1; }
     c.save(); c.translate(-camX + (shake ? sin(t * 70) * shake * 18 : 0), shake ? cos(t * 60) * shake * 10 : 0);
     keys(c, t);
     const vis = (X, m = 120) => X > camX - m && X < camX + W + m;
     for (const q of L.plats) if (vis(q.x, 420)) plat(c, q, t);
-    for (const d of L.drums) if (vis(d.x)) drum(c, d.x, GY, d.sq, t);
-    for (const q of L.thorns) if (vis(q.x)) at(c, q.x, GY, q.bloom ? 1 + sin(q.bloom * Math.PI) * .35 : 1, c => Art.thorn(c, t, L.idx, q.bloom));
+    for (const q of L.thorns) if (vis(q.x)) at(c, q.x, GY - q.h, q.bloom ? 1 + sin(q.bloom * Math.PI) * .35 : 1, c => Art.thorn(c, t, L.def.world, q.bloom));
     for (const q of L.items) if (!q.got && vis(q.x)) { const y = GY - q.h + sin(t * 4 + q.x) * 6; c.fillStyle = 'rgba(255,240,180,.28)'; c.beginPath(); c.arc(q.x, y, 38 + sin(t * 5) * 4, 0, TAU); c.fill(); q.kind === 'clef' ? clef(c, q.x, y, 1.05) : juice(c, q.x, y, 1.1); }
-    const ns = L.ppb < 120 ? .84 : 1;
-    for (const n of L.notes) { if (n.got || n.x < camX - 40) continue; if (n.x > camX + W + 40) break; drawNote(c, n.x - 2, GY - n.h + 8 + sin(t * 5 + n.x * .02) * 3, n.pc, ns * (1 + Math.max(0, .25 - (beat % 1)) * .3)); }
-    if (B) { const X = bossX(), y = GY - B.h, m = B.state === 'won' ? (L.idx === 2 ? 'sleep' : 'happy') : B.half ? 'open' : 'grumpy', s = 1 + B.flash * .5 + (B.tele > 0 ? sin(t * 40) * .03 : 0); c.fillStyle = 'rgba(40,10,50,.25)'; c.beginPath(); c.ellipse(X, GY + 4, 70 - B.h * .3, 9, 0, 0, TAU); c.fill(); at(c, X, y, s, c => Art[['bossGarlic', 'bossOwl', 'bossClock'][L.idx]](c, t, m), B.state === 'won' && L.idx < 2 ? sin(t * 6) * .1 : 0); if (B.tele > 0) txt(c, '!', X - 92, y - 130, 74, '#ffdc4a'); if (m === 'sleep') Scenes.zzz(c, X + 70, y - 150, t); }
+    for (const n of L.notes) { if (n.got || n.x < camX - 40) continue; if (n.x > camX + W + 40) break; drawNote(c, n.x - 2, GY - n.h + 8 + sin(t * 5 + n.x * .02) * 3, n.pc, n.s * (1 + Math.max(0, .25 - (beat % 1)) * .3)); }
+    if (B) { const X = bossX(), y = GY - B.h, m = B.state === 'won' ? (B.w === 2 ? 'sleep' : 'happy') : B.half ? 'open' : 'grumpy', s = 1 + B.flash * .5 + (B.tele > 0 ? sin(t * 40) * .03 : 0); c.fillStyle = 'rgba(40,10,50,.25)'; c.beginPath(); c.ellipse(X, GY + 4, 70 - B.h * .3, 9, 0, 0, TAU); c.fill(); at(c, X, y, s, c => Art[WORLDS[B.w].bossArt](c, t, m), B.state === 'won' && B.w < 2 ? sin(t * 6) * .1 : 0); if (B.tele > 0) txt(c, '!', X - 92, y - 130, 74, '#ffdc4a'); if (m === 'sleep') Scenes.zzz(c, X + 70, y - 150, t); }
     for (const f of L.foes) if (vis(f.x)) foe(c, f, t);
     for (const q of bad) badThing(c, q, t);
     Fx.draw(c, true); dore(c, t);
@@ -425,6 +424,7 @@ const Play = (() => {
   return {
     start(idx, o) { P1 = null; start(idx, o); }, retry, press, release, update, draw, bubble,
     get state() { return { L, P: P1, B, beat, x, speed, S, bad, shots, camX, held, bps }; },
+    phys, inTier, touchFoe, touchThorn,   // 점검용
     drop() { held.A = held.B = 0; P1.charge = 0; },
   };
 })();
