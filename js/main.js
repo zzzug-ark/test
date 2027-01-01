@@ -94,7 +94,7 @@ const Game = (() => {
   };
 
   /* ---------- 이야기 ---------- */
-  const STORY = ['꼬마 드라큘라 도레는\n피아노를 제일 좋아해요.', '음악회 날 밤, 심술 대장 아홉이 나타나\n노래를 한 곡씩 망쳐 버렸어요!', '음악이 사라지자\n밤의 친구들도 뿔이 나 버렸어요.', '음표를 먹으면 그 음이 울려요.\n범인을 찾아 노래를 되찾아 주세요!'];
+  const STORY = ['꼬마 드라큘라 도레는\n피아노를 제일 좋아해요.', '음악회 날 밤, 심술 대장 아홉이 나타나\n노래를 한 곡씩 망쳐 버렸어요!', '음악이 사라지자 밤의 친구들이\n악당으로 변해 버렸어요!', '음표를 먹으면 그 음이 울려요.\n범인을 찾아 노래를 되찾아 주세요!'];
   SCENES.story = {
     enter() { this.i = 0; this.s = 0; labels('다음', 'next', '건너뛰기', 'ok'); },
     A() { if (this.i < 3) { this.i++; this.s = 0; this.i === 1 ? Snd.fx.doom() : Snd.fx.ui([72, 76, 79, 84][this.i]); } else this.B(); },
@@ -106,7 +106,7 @@ const Game = (() => {
       if (i === 0) { Scenes.moon(c, X + 230, 120, 58, 1, t); at(c, X - 40, 372, 1.7, c => Art.piano(c, t, { wings: 0, play: 1 })); c.save(); c.translate(X + 158, 388); c.scale(-1.7, 1.7); Art.dore(c, { t, ph: 0, run: 0, vy: 0, atk: (t * 2 % 1), cos: save.cos, mood: 'happy' }); c.restore(); for (let k = 0; k < 7; k++) { const q = (t * .3 + k / 7) % 1; c.globalAlpha = sin(q * Math.PI); drawNote(c, X + 60 - k * 24 + sin(q * 6 + k) * 30, 270 - q * 190, [0, 2, 4, 5, 7, 9, 11][k], .95); } c.globalAlpha = 1; }
       if (i === 1) { for (let k = 0; k < 16; k++) { const a = k / 16 * TAU, r = 120 + ((s * 210 + k * 47) % 420); drawNote(c, X + cos(a) * r * 1.2, 190 + sin(a) * r * .7, k * 5 % 12, .95, sin(t * 9 + k) * .4); }
         [[0, 1, 2, 3], [4, 5, 6, 7, 8]].forEach((r, q) => r.forEach((b, k) => { at(c, X + (k - (r.length - 1) / 2) * (q ? 148 : 156), (q ? 382 : 236) - Math.abs(sin(t * 3.2 + b)) * 7, q ? .8 : .7, c => Art[BOSSES[b].art](c, t + b, 'grumpy')); LW = 3.4; })); }
-      if (i === 2) { Scenes.moon(c, X + 260, 110, 50, 0, t); ['garlic', 'ghost', 'pumpkin', 'book', 'clock', 'ink'].forEach((n, k) => at(c, X + (k - 2.5) * 112, 374 - (k % 2) * 14 - Math.abs(sin(t * 3 + k)) * 6, 1.6, c => Art[n](c, t, 'grumpy', k))); }
+      if (i === 2) { Scenes.moon(c, X + 260, 110, 50, 0, t); ['garlic', 'ghost', 'pumpkin', 'book', 'clock', 'ink'].forEach((n, k) => at(c, X + (k - 2.5) * 112, 374 - (k % 2) * 14 - Math.abs(sin(t * 3 + k)) * 6, 1.05, c => Art.villain(c, n, t, { seed: k }))); }
       if (i === 3) { Scenes.moon(c, X - 230, 120, 56, .5, t); at(c, X, 386, 2.5, c => Art.dore(c, { t, ph: 0, run: 0, vy: 0, atk: Math.max(0, 1 - (t * 1.4 % 1) * 1.6), cos: save.cos, mood: 'happy' })); for (let k = 0; k < 8; k++) { const q = (t * .4 + k / 8) % 1; c.globalAlpha = Math.min(1, (1 - q) * 3); drawNote(c, X + 90 + q * 340, 300 - sin(q * 5 + k) * 36 - k * 8, [0, 2, 4, 5, 7, 9, 11, 0][k], .8 + q * .5); } c.globalAlpha = 1; }
       P(c, '#fffaf0', c => rr(c, X - 300, 396, 600, 104, 26), 4.5); txt(c, STORY[i], X, 449, 30, OL, { sw: 0 });
       for (let k = 0; k < 4; k++) { c.fillStyle = k === i ? '#ffdc4a' : 'rgba(255,250,240,.5)'; c.beginPath(); c.arc(X + (k - 1.5) * 20, 519, k === i ? 6 : 4.5, 0, TAU); c.fill(); }
@@ -233,7 +233,7 @@ const Game = (() => {
   /* ================= 입력 ================= */
   const src = { A: new Set(), B: new Set() };
   function down(k, id) {
-    Snd.init(); if (src[k].size) { src[k].add(id); return; } src[k].add(id); keyEl[k].classList.add('on');
+    Snd.init(); if (src[k].size) { src[k].add(id); if (name === 'play' && !menu && !fadeTo) st[k](); return; } src[k].add(id); keyEl[k].classList.add('on');      // 다른 손가락이 누르고 있어도 누를 때마다 먹힌다
     if (fadeTo) return;
     if (menu) { if (k === 'B') { menu.sel = (menu.sel + 1) % menu.items.length; Snd.fx.ui([64, 67, 71, 74][menu.sel % 4]); } else menu.items[menu.sel].act(); }
     else if (st[k]) st[k]();

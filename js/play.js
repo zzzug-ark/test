@@ -61,7 +61,7 @@ const Play = (() => {
   }
   function begin(at, bossAgain) {
     beat = at + .001; slow = 0; bps = L.bpsAt(beat); dawn = 0; wonT = 0;
-    P1 = { y: GY, vy: 0, ground: true, flaps: 1, coy: 0, buf: 0, glide: 0, bat: 0, inv: at ? 1.6 : 0, hp: V.hp, max: V.hp, charge: 0, atk: 0, cool: 0, ph: 0, mood: 'open', moodT: 0, mode: 'run', modeT: 0, fb: 0, fe: 0, grace: 0, gauge: P1 && at ? P1.gauge * .5 : 0 };
+    P1 = { y: GY, vy: 0, ground: true, flaps: 1, coy: 0, buf: 0, glide: 0, bat: 0, inv: at ? 1.6 : 0, hp: V.hp, max: V.hp, charge: 0, atk: 0, ph: 0, mood: 'open', moodT: 0, mode: 'run', modeT: 0, fb: 0, fe: 0, grace: 0, gauge: P1 && at ? P1.gauge * .5 : 0 };
     if (!bossAgain) B = null;
     flash = null; comboT = 0; cheer = lost = null; if (!B) gloom = 0;
     shots = []; bad = []; pops = []; keyGlow = new Map(); held = { A: 0, B: 0 }; shake = 0; hintNow = null; Fx.list = [];
@@ -80,7 +80,7 @@ const Play = (() => {
     if (S.stuck >= 3) { const k1 = (L.checks[S.cp + 1] || L.endBeat) * L.ppb / L.keyW; for (const k of [...L.gaps]) if (k < k1) L.gaps.delete(k); Fx.add({ kind: 'text', text: '아기 박쥐들이 구멍을 메워 줬어요', x: x + W * .3, y: 190, vx: speed, col: '#e2ccff', size: 32, life: 3 }); }   // 같은 자리에서 세 번 쉬면 살짝 도와준다
   }
 
-  /* ---------- 버튼 ---------- */
+  /* ---------- 버튼: 음악은 누를 때마다 한 발씩 나간다 ---------- */
   function press(k) {
     held[k] = 1;
     if (k === 'A') P1.buf = .12;
@@ -93,11 +93,9 @@ const Play = (() => {
   const tone = (base, i) => Music.tones(beat, base, 5)[i % 5];
   let shotN = 0;
   function shoot(dmg) {                    // 소리는 짝짝이(캐스터네츠)처럼. 가락은 음표를 먹을 때만 난다
-    if (P1.mode === 'carry') return;
-    if (dmg === 1 && (P1.cool > 0 || shots.filter(s => !s.big && !s.auto).length >= 2)) return;
-    P1.cool = .2; P1.atk = 1; const y = P1.y - 40;
-    if (dmg > 1) { shots.push({ x: x + 40, y, vy: 0, big: 1, dmg: 3, r: 34, t: 0, pc: 4, hit: new Set() }); Snd.fx.chord(Music.tones(beat, 48, 3)); Fx.burst('star', x + 40, y, 10, ['#ffe04a', '#fff'], 190); Fx.ring(x + 44, y, '#ffe04a', 84, { vx: speed }); shake = calm ? 0 : Math.max(shake, .12); }
-    else { const pc = [0, 2, 4, 5, 7, 9, 11][shotN++ % 7]; shots.push({ x: x + 36, y, vy: 0, dmg: 1, r: 17, t: 0, pc }); Snd.fx.shoot(); Fx.ring(x + 42, y, NOTE_COLORS[pc], 34, { vx: speed, life: .2 }); Fx.burst('ray', x + 42, y, 5, NOTE_COLORS[pc], 210, { g: 0, life: .2 }); }
+    P1.atk = 1; const y = P1.y - 40;
+    if (dmg > 1) { shots.push({ x: x + 40, y, vy: 0, big: 1, dmg: 3, r: 29, t: 0, pc: 4, hit: new Set() }); Snd.fx.chord(Music.tones(beat, 48, 3)); Fx.burst('star', x + 40, y, 10, ['#ffe04a', '#fff'], 190); Fx.ring(x + 44, y, '#ffe04a', 84, { vx: speed }); shake = calm ? 0 : Math.max(shake, .12); }
+    else { const pc = [0, 2, 4, 5, 7, 9, 11][shotN++ % 7]; shots.push({ x: x + 36, y, vy: 0, dmg: 1, r: 12, t: 0, pc }); Snd.fx.shoot(); Fx.ring(x + 40, y, NOTE_COLORS[pc], 26, { vx: speed, life: .16 }); Fx.burst('ray', x + 40, y, 3, NOTE_COLORS[pc], 180, { g: 0, life: .16 }); }
   }
 
   /* ---------- 움직임. 점검 도구도 이 함수를 그대로 쓴다 ---------- */
@@ -118,9 +116,13 @@ const Play = (() => {
     if (p.y > GY + 90) ev |= 8;
     return ev;
   }
-  const inTier = (p, n, tol) => Math.abs(GY - p.y - n.t * TIER) < tol;             // 그 음표의 층에 올라와 있나?
-  const foeY = f => GY - f.h - 26 - (f.air ? sin(Game.t * 3 + f.seed) * 6 : 0);
-  const touchFoe = (p, f, X) => { const dx = Math.abs(f.x - X), dy = Math.abs(foeY(f) - (p.y - 34)); return dx < 38 && dy < 48 ? (p.vy > 40 && p.y < foeY(f) + 8 ? 2 : dx < 30 && dy < 42 ? 1 : 0) : 0; };
+  /* 음표 판정. 발이 그 음표의 층보다 얼마나 위에 있는지로 본다. 아래층에서는 못 먹지만(뛰어올라야 한다),
+     위로는 넉넉해서 뛰어넘거나 떨어지면서 스치기만 해도 먹는다 */
+  const OVER = 132, UNDER = 54, LEADX = 34, TRAILX = 46;
+  const inTier = (p, n, tol) => { const d = GY - p.y - n.t * TIER; return p.ground ? Math.abs(d) < tol : d > -UNDER && d < OVER; };
+  const FOE = 46;                          // 적의 가운데 높이. 그림은 키 95에 폭 85쯤이고, 몸이 닿는 판정은 그보다 너그럽다
+  const foeY = f => GY - f.h - FOE - (f.air ? sin(Game.t * 3 + f.seed) * 6 : 0);
+  const touchFoe = (p, f, X) => { const dx = Math.abs(f.x - X), up = foeY(f) + FOE - p.y; return dx > 46 || up > 82 || up < -60 ? 0 : p.vy > 40 && up > 20 ? 2 : dx < 32 && up < 50 ? 1 : 0; };      // 1 부딪힘, 2 밟음
   const touchThorn = (p, q, X) => Math.abs(q.x - X) < 26 && GY - p.y - q.h < 28 && GY - p.y - q.h > -30;
 
   /* ---------- 사건 ---------- */
@@ -129,9 +131,9 @@ const Play = (() => {
   function befriend(f, how) {
     if (f.happy) return;
     f.happy = .001; S.friends.set(f.id, f.type); P1.gauge += 2;
-    const X = f.x, Y = GY - f.h - 34, col = NOTE_COLORS[(f.id * 5) % 12];
+    const X = f.x, Y = foeY(f), col = NOTE_COLORS[(f.id * 5) % 12];
     Snd.fx.friend(Music.tones(beat, 84, 3)); if (how === 'stomp') Snd.fx.stomp();
-    Fx.pow(X + 30, Y - 52, POW[f.id % 4], col, 36, { vx: speed * .35, vy: -50 }); Fx.ring(X, Y, col, 92); Fx.burst('ray', X, Y, 10, [col, '#fff'], 330, { g: 0, life: .3 }); Fx.burst('heart', X, Y, 8, ['#ff5d7a', '#ff9db0'], 190);
+    Fx.burst('puff', X, Y, 12, '#5a1a55', 230, { g: -40, s: 2.1, life: .5 }); Fx.pow(X + 30, Y - 62, POW[f.id % 4], col, 36, { vx: speed * .35, vy: -50 }); Fx.ring(X, Y, col, 92); Fx.burst('ray', X, Y, 10, [col, '#fff'], 330, { g: 0, life: .3 }); Fx.burst('heart', X, Y, 8, ['#ff5d7a', '#ff9db0'], 190);
     shake = calm ? 0 : Math.max(shake, .1);
   }
   function hurt(force) {
@@ -188,6 +190,7 @@ const Play = (() => {
     pops.push({ x: n.x, y: (auto() ? P1.y - 50 : GY - n.h) - 34, pc: n.pc, t: 0 });
     const X = n.x, Y = auto() ? P1.y - 44 : GY - n.h, col = NOTE_COLORS[n.pc];
     Fx.ring(X, Y, col, 46 + Math.min(34, S.combo), { vx: speed * .25 }); Fx.burst('ray', X, Y, 7, [col, '#fff'], 260, { g: 0, life: .26 }); Fx.burst('star', X, Y, S.combo >= 20 ? 4 : 2, [col, '#ffe04a'], 170, { s: .62 });
+    const far = P1.y - 40 - Y; if (!auto() && Math.abs(far) > 46) Fx.add({ kind: 'note', x0: X, y0: Y + 8, x: X, y: Y + 8, pc: n.pc, s: .9, life: .2, home: () => [x, P1.y + 10] });      // 스친 음표는 도레에게 빨려 온다
     if (sad) { Fx.add({ kind: 'note', x0: X, y0: Y, x: X, y: Y, pc: n.pc, s: .95, life: .5, home: () => [bossX() - 20, GY - B.h - 90] }); bossHit(1, bossX() - 30, GY - B.h - 90, 1); }      // 먹은 음이 대장에게 날아간다
   }
   const rate = () => S.seen ? Math.floor(S.notes / S.seen * 100) : 100;
@@ -250,7 +253,7 @@ const Play = (() => {
     shake = Math.max(0, shake - dt);
 
     /* 도레 */
-    const p = P1; p.inv = Math.max(0, p.inv - dt); p.cool -= dt; p.atk = Math.max(0, p.atk - dt * 6); p.bat = Math.max(0, p.bat - dt); p.modeT -= dt;
+    const p = P1; p.inv = Math.max(0, p.inv - dt); p.atk = Math.max(0, p.atk - dt * 6); p.bat = Math.max(0, p.bat - dt); p.modeT -= dt;
     if ((p.moodT -= dt) <= 0) p.mood = 'open';
     if (held.B && p.charge > 0) { const o = p.charge; p.charge += dt; if (o < .6 && p.charge >= .6) Snd.fx.charged(); }
     if (p.mode === 'fever') {
@@ -283,9 +286,9 @@ const Play = (() => {
     /* 음표: 같은 층에 있어야 먹을 수 있고, 먹으면 박자에 맞춰 그 음이 난다 */
     if (slow) L.notes = [];
     for (const n of L.notes) {
-      if (n.x < x - 25) { if (!n.got) { n.got = 3; if (n.main) S.seen++; if (n.x > L.ppb * L.intro - 50) dropCombo(); if (p.gauge < V.fever) p.gauge = Math.max(0, p.gauge - V.slip); } continue; }
-      if (n.x > x + 40) break;
-      if (!n.got && p.mode !== 'carry' && n.x - x < 24 && (auto() || inTier(p, n, V.tol))) getNote(n);
+      if (n.x < x - TRAILX) { if (!n.got) { n.got = 3; if (n.main) S.seen++; if (n.x > L.ppb * L.intro - 50) dropCombo(); if (p.gauge < V.fever) p.gauge = Math.max(0, p.gauge - V.slip); } continue; }
+      if (n.x > x + 60) break;
+      if (!n.got && p.mode !== 'carry' && n.x - x < LEADX && (auto() || inTier(p, n, V.tol))) getNote(n);
     }
     for (const q of L.items) if (!q.got && Math.abs(q.x - x) < 40 && p.mode !== 'carry' && Math.abs(GY - q.h - cy) < (fev ? 90 : 56)) {
       q.got = 1; const X = q.x, Y = GY - q.h;
@@ -299,7 +302,7 @@ const Play = (() => {
       if (f.run && f.x0 > x) f.x = f.x0 + (f.x0 - x) * f.run;       // 마주 달려오는 친구: 제자리에서 딱 만난다
       f.poke = Math.max(0, f.poke - dt * 5);
       if (f.x < camX - 80 || f.x > camX + W + 60) continue;
-      if (fev) { if (Math.abs(f.x - x) < 80 && Math.abs(foeY(f) - cy) < 76) befriend(f); continue; }
+      if (fev) { if (Math.abs(f.x - x) < 90 && Math.abs(foeY(f) - cy) < 90) befriend(f); continue; }
       const hit = p.mode === 'run' ? touchFoe(p, f, x) : 0;
       if (hit === 2) { befriend(f, 'stomp'); p.vy = held.A ? -JUMP : -560; p.flaps = 1; p.glide = 0; p.ground = false; p.coy = 0; }
       else if (hit) hurt();
@@ -316,18 +319,19 @@ const Play = (() => {
       s.t += dt; s.x += (speed + (s.big ? 520 : 620)) * dt;
       let bestD = 1e9, ty = null; const reach = [66, 52, 44][lv];
       const see = (X, Y) => { const d = X - s.x; if (d > -10 && d < 430 && Math.abs(Y - s.y) < reach && d < bestD) { bestD = d; ty = Y; } };
-      for (const f of L.foes) if (!f.happy) see(f.x, GY - f.h - 26);
+      for (const f of L.foes) if (!f.happy) see(f.x, foeY(f));
       for (const q of bad) see(q.x, q.y);
       for (const q of L.thorns) if (!q.bloom) see(q.x, GY - q.h - 20);
       if (ty !== null) s.vy = lerp(s.vy, clamp((ty - s.y) / Math.max(.1, bestD / 620), -380, 380), 1 - Math.exp(-dt * 14)); else s.vy *= .96;
       s.y += s.vy * dt; if (s.y > GY - 14) { s.y = GY - 14; s.vy = 0; }
       const gone = () => { if (!s.big) s.dead = 1; };
-      for (const f of L.foes) if (!f.happy && !(s.hit && s.hit.has(f)) && Math.hypot(f.x - s.x, GY - f.h - 26 - s.y) < s.r + 26) {
+      for (const f of L.foes) if (!f.happy && !(s.hit && s.hit.has(f)) && Math.hypot(f.x - s.x, (foeY(f) - s.y) * .8) < s.r + 36) {
         f.hp -= s.dmg; if (s.hit) s.hit.add(f); if (f.hp <= 0) befriend(f); else { f.poke = 1; Snd.fx.poke(); Fx.ring(s.x, s.y, '#fff', 54); Fx.burst('star', s.x, s.y, 6, ['#fff', '#ffe04a'], 180); } gone(); break;
       }
       if (!s.dead) for (const q of L.thorns) if (!q.bloom && Math.hypot(q.x - s.x, GY - q.h - 20 - s.y) < s.r + 24) { q.bloom = .01; Snd.fx.friend(Music.tones(beat, 84, 3)); Fx.pow(q.x, GY - q.h - 74, '활짝!', '#ff7f9a', 32, { vx: speed * .3, vy: -40 }); Fx.ring(q.x, GY - q.h - 20, '#ff9db0', 84); Fx.burst('heart', q.x, GY - q.h - 26, 8, ['#ff9db0', '#fff'], 190); gone(); break; }
       if (!s.dead) for (const q of bad) if (!q.dead && Math.hypot(q.x - s.x, q.y - s.y) < s.r + q.r) { q.dead = 1; P1.gauge++; Snd.fx.friend(Music.tones(beat, 84, 3)); Fx.pow(q.x, q.y - 30, '받아쳐!', '#3fa7e8', 32, { vx: speed * .5, vy: -40 }); Fx.ring(q.x, q.y, '#8fd6ff', 90); Fx.burst('ray', q.x, q.y, 9, ['#8fd6ff', '#fff'], 320, { g: 0, life: .3 }); for (const k of [0, 1, 2]) Fx.add({ kind: 'note', x0: q.x, y0: q.y + k * 16 - 16, x: q.x, y: q.y, pc: (s.pc + k * 4) % 12, s: .8, life: .4 + k * .07, home: () => [bossX() - 20, GY - B.h - 90] }); if (B) bossHit(2, bossX() - 30, GY - B.h - 90); gone(); break; }
-      if (!s.dead && B && B.state === 'fight' && !(s.hit && s.hit.has(B)) && Math.abs(bossX() - s.x) < s.r + 56 && s.y < GY - B.h + 10 && s.y > GY - B.h - 190) { bossHit(s.big ? 3 : .5, s.x, s.y); if (s.hit) s.hit.add(B); gone(); }
+      /* 연타해도 대장의 기분은 천천히 풀린다: 대장전의 주인공은 음표 */
+      if (!s.dead && B && B.state === 'fight' && !(s.hit && s.hit.has(B)) && Math.abs(bossX() - s.x) < s.r + 56 && s.y < GY - B.h + 10 && s.y > GY - B.h - 190) { bossHit(s.big ? 3 : .5 * clamp((B.t - (B.shotT ?? -9)) / .5, .1, 1), s.x, s.y); B.shotT = B.t; if (s.hit) s.hit.add(B); gone(); }
       if (s.t > 1.15 || s.x > camX + W + 60) s.dead = 1;
     }
     shots = shots.filter(s => !s.dead);
@@ -372,9 +376,10 @@ const Play = (() => {
     if (q.up && (lv === 0 || L.idx < 2)) { const k = (t * 1.5) % 1, X = q.x - 26; c.strokeStyle = OL; c.lineCap = c.lineJoin = 'round'; for (const [w, col] of [[10, OL], [5, '#ffdc4a']]) { c.lineWidth = w; c.strokeStyle = col; c.beginPath(); for (let i = 0; i < q.up; i++) { const Y = y + 62 - k * 16 - i * 20; c.moveTo(X - 13, Y); c.lineTo(X, Y - 13); c.lineTo(X + 13, Y); } c.stroke(); } }
   }
   function balloon(c, y, col) { c.strokeStyle = OL; c.lineWidth = 2.4; c.beginPath(); c.moveTo(0, y + 26); c.quadraticCurveTo(-5, y + 40, 0, y + 58); c.stroke(); PS(c, col, 'rgba(60,20,80,.3)', c => { c.moveTo(0, y + 26); c.bezierCurveTo(-30, y + 8, -24, y - 24, 0, y - 24); c.bezierCurveTo(24, y - 24, 30, y + 8, 0, y + 26); c.closePath(); }, 4, -4, 3); }
-  function foe(c, f, t) {
-    const y = GY - f.h - (f.air && !f.happy ? sin(t * 3 + f.seed) * 8 : 0), hop = f.air || f.happy ? 0 : Math.abs(sin(beat * Math.PI + (f.seed % 2) * 1.57)) * 7;
-    at(c, f.x, y - hop, 1.05 + f.poke * .16, c => { if (f.happy > .15) balloon(c, -112, NOTE_COLORS[(f.id * 5) % 12]); Art[f.type](c, t, f.happy ? 'happy' : f.poke > 0 ? 'sad' : 'grumpy', f.seed); }, f.happy ? sin(t * 4 + f.seed) * .12 : 0);
+  function foe(c, f, t) {                  // 음악을 맞으면 악당 모습이 벗겨지고 귀여운 친구가 풍선을 타고 떠난다
+    const y = GY - f.h - (f.air && !f.happy ? sin(t * 3 + f.seed) * 6 : 0), hop = f.air || f.happy ? 0 : Math.abs(sin(beat * Math.PI + (f.seed % 2) * 1.57)) * 6;
+    if (f.happy) at(c, f.x, y, 1.15 + Math.max(0, .18 - f.happy) * 3, c => { if (f.happy > .15) balloon(c, -112, NOTE_COLORS[(f.id * 5) % 12]); Art[f.type](c, t, 'happy', f.seed); }, sin(t * 4 + f.seed) * .12);
+    else { const near = clamp(1 - Math.abs(f.x - x - 150) / 260, 0, 1); at(c, f.x, y - hop, 1 + near * .06 + f.poke * .14, c => Art.villain(c, f.type, t, { seed: f.seed, hit: f.poke > 0 }), sin(t * 5 + f.seed) * .05); }
   }
   function badThing(c, q, t) {
     c.fillStyle = 'rgba(255,235,190,.3)'; c.beginPath(); c.arc(q.x, q.y, 33 + sin(t * 12) * 3, 0, TAU); c.fill();
@@ -459,7 +464,7 @@ const Play = (() => {
     c.save(); c.translate((1 - q) * W, 0); P(c, '#2b1f52', c => rr(c, X - 250, y - 62, 500, 124, 26), 5); P(c, null, c => rr(c, X - 240, y - 52, 480, 104, 18), 0); c.strokeStyle = '#8f7fd6'; c.lineWidth = 3; c.stroke();
     txt(c, '이 노래를 망친 범인!', X, y - 25, 25, '#c9b8ff', { sw: 5 }); txt(c, B.d.name, X, y + 18, 46, '#fffaf0'); c.restore();
   }
-  const HINT = { eat: ['A', '음표를 먹으면 그 음이 연주돼요'], up: ['A', '높은 음은 위 칸에! 점프해서 올라가요'], shoot: ['B', '길을 막으면 음악을 들려줘요'] };
+  const HINT = { eat: ['A', '음표를 먹으면 그 음이 연주돼요'], up: ['A', '높은 음은 위 칸에! 점프해서 올라가요'], shoot: ['B', '악당이 나타나면 음악을 쏴요!'] };
   function hint(c, t) {
     if (!hintNow || (!S.cp && beat / bps < 3.1)) return; const [k, s] = HINT[hintNow.kind], y = 132;
     c.font = '29px Jua, sans-serif'; const w = c.measureText(s).width + 112, X = W / 2 - w / 2 + 20;
@@ -481,15 +486,16 @@ const Play = (() => {
     const vis = (X, m = 120) => X > camX - m && X < camX + W + m;
     for (const q of L.plats) if (q.x < camX + W + 60 && q.x + q.w > camX - 60) plat(c, q, t);   // 긴 건반은 왼쪽 끝이 화면 밖이어도 그린다
     for (const q of L.thorns) if (vis(q.x)) at(c, q.x, GY - q.h, q.bloom ? 1 + sin(q.bloom * Math.PI) * .35 : 1, c => Art.thorn(c, t, L.def.world, q.bloom));
+    for (const f of L.foes) if (!f.happy && vis(f.x)) foe(c, f, t);        // 음표는 적에게 가리지 않게 그 위에 그린다
     for (const q of L.items) if (!q.got && vis(q.x)) { const y = GY - q.h + sin(t * 4 + q.x) * 6; c.fillStyle = 'rgba(255,240,180,.28)'; c.beginPath(); c.arc(q.x, y, 38 + sin(t * 5) * 4, 0, TAU); c.fill(); q.kind === 'clef' ? clef(c, q.x, y, 1.05) : juice(c, q.x, y, 1.1); }
     for (const n of L.notes) { if (n.got || n.x < camX - 40) continue; if (n.x > camX + W + 40) break; if (gloom > .1) { c.fillStyle = `rgba(255,246,214,${.34 * gloom})`; c.beginPath(); c.arc(n.x, GY - n.h, 30 * n.s, 0, TAU); c.fill(); } let Y = GY - n.h + 8 + sin(t * 5 + n.x * .02) * 3, sc = n.s * (1 + Math.max(0, .25 - (beat % 1)) * .3);
       if (auto() && n.x - x < 340) { const k = ease(clamp(1 - (n.x - x) / 340, 0, 1)); for (let i = 3; i > 0; i--) { c.globalAlpha = .34 - i * .08; c.fillStyle = NOTE_COLORS[n.pc]; c.beginPath(); c.arc(n.x + i * 15 * k, lerp(Y, P1.y - 38, k * (1 - i * .09)), (11 - i * 2) * n.s, 0, TAU); c.fill(); } c.globalAlpha = 1; Y = lerp(Y, P1.y - 36, k); sc *= 1 + k * .25; }      // 피아노로 빨려 들어온다
       drawNote(c, n.x - 2, Y, n.pc, sc); }
     if (B) { const X = bossX(), y = GY - B.h, m = B.state === 'won' ? (L.idx === 8 ? 'sleep' : 'happy') : B.half ? 'open' : 'grumpy', s = 1 + B.flash * .6 + B.toss * .5 + (B.tele > 0 ? sin(t * 40) * .03 : 0); c.fillStyle = 'rgba(40,10,50,.25)'; c.beginPath(); c.ellipse(X, GY + 4, 70 - B.h * .3, 9, 0, 0, TAU); c.fill(); at(c, X, y, s, c => Art[B.d.art](c, t, m), B.state === 'won' ? (L.idx < 8 ? sin(t * 6) * .1 : 0) : -B.toss * .5); LW = 3.4; if (B.tele > 0) txt(c, '!', X - 92, y - 130, 74, '#ffdc4a'); if (m === 'sleep') Scenes.zzz(c, X + 70, y - 150, t); }
-    for (const f of L.foes) if (vis(f.x)) foe(c, f, t);
+    for (const f of L.foes) if (f.happy && vis(f.x)) foe(c, f, t);
     for (const q of bad) badThing(c, q, t);
     Fx.draw(c, true); dore(c, t);
-    for (const s of shots) { if (s.big) { star(c, s.x, s.y, 38 + sin(t * 24) * 4, '#ffe04a', 4, t * 7); [0, 4, 7].forEach((pc, i) => drawNote(c, s.x + cos(t * 9 + i * 2.1) * 26 - 3, s.y + sin(t * 9 + i * 2.1) * 26 + 6, pc, .62)); } else { const col = NOTE_COLORS[s.pc]; for (let i = 5; i > 0; i--) { c.globalAlpha = .62 - i * .1; c.fillStyle = i % 2 ? col : '#fff'; c.beginPath(); c.arc(s.x - i * 15, s.y - s.vy * i * .02 + sin(s.t * 30 - i) * 4, 13 - i * 1.8, 0, TAU); c.fill(); } c.globalAlpha = .4; c.fillStyle = col; c.beginPath(); c.arc(s.x, s.y, 31 + sin(t * 30) * 3, 0, TAU); c.fill(); c.globalAlpha = 1; star(c, s.x, s.y, 22, '#fff', 3.4, s.t * 12); star(c, s.x, s.y, 12, col, 0, s.t * 12); } }
+    for (const s of shots) { if (s.big) { star(c, s.x, s.y, 32 + sin(t * 24) * 3, '#ffe04a', 4, t * 7); [0, 4, 7].forEach((pc, i) => drawNote(c, s.x + cos(t * 9 + i * 2.1) * 22 - 3, s.y + sin(t * 9 + i * 2.1) * 22 + 5, pc, .54)); } else { const col = NOTE_COLORS[s.pc]; for (let i = 4; i > 0; i--) { c.globalAlpha = .6 - i * .12; c.fillStyle = i % 2 ? col : '#fff'; c.beginPath(); c.arc(s.x - i * 11, s.y - s.vy * i * .016 + sin(s.t * 30 - i) * 3, 9 - i * 1.5, 0, TAU); c.fill(); } c.globalAlpha = .4; c.fillStyle = col; c.beginPath(); c.arc(s.x, s.y, 21 + sin(t * 30) * 2, 0, TAU); c.fill(); c.globalAlpha = 1; star(c, s.x, s.y, 15, '#fff', 3, s.t * 12); star(c, s.x, s.y, 8, col, 0, s.t * 12); } }
     Fx.draw(c, false);
     for (const q of pops) { const k = q.t / .62; c.globalAlpha = Math.min(1, (1 - k) * 2); txt(c, NOTE_NAMES[q.pc], q.x + speed * q.t * .45, q.y - 18 - ease(k) * 40, (32 + Math.max(0, .14 - q.t) * 110), NOTE_COLORS[q.pc]); } c.globalAlpha = 1;
     if (B && B.say) bubble(c, B.say.s, bossX(), Math.max(150, GY - B.h - 190), Math.min(bossX() - 20, camX + W - 60));
