@@ -164,7 +164,7 @@ const Songs = (() => {
     return { title: song.title, style: 'gloom', bar: song.bar, len, loop: len, slow: .88, mel: song.mel.filter(n => n.b >= 0 && n.b < len).map(n => ({ ...n, m: dim(n.m) })), ch: song.ch.filter(q => q.b < len).map(q => ({ ...q, c: ch(q.c) })) };
   };
   /* 되찾은 노래: 대장의 기분이 풀리면 원래의 밝은 곡이 합창과 함께 터져 나온다 */
-  const reprise = song => ({ ...song, auto: 1, choir: 1, heat: 1, len: song.loop || song.pass, loop: song.loop || song.pass, pass: 1e9, mel: song.mel.filter(n => n.b >= 0 && n.b < (song.loop || song.pass)) });
+  const reprise = song => ({ ...song, auto: 1, choir: 1, grand: 1, heat: 1, len: song.loop || song.pass, loop: song.loop || song.pass, pass: 1e9, mel: song.mel.filter(n => n.b >= 0 && n.b < (song.loop || song.pass)) });
 
   /* ---------- 음악회: 먹은 음표는 피아노로, 놓친 음표는 친구들의 콧노래로 ---------- */
   const concert = (song, got) => {              // got = 먹은 음표의 곡 안 박자(Set). 가장 잘한 대목을 고른다
@@ -172,7 +172,7 @@ const Songs = (() => {
     let best = at[0], top = -1;
     for (const a of at) { const q = song.mel.filter(n => n.b >= a && n.b < a + len), r = q.filter(n => got.has(key(n))).length / q.length; if (r > top + .001) { top = r; best = a; } }
     return {
-      title: song.title, style: song.style, bar: song.bar, len, auto: 1, choir: 1, bpm: song.bpm * .96, heat: 1,
+      title: song.title, style: song.style, bar: song.bar, len, auto: 1, choir: 1, grand: 1, bpm: song.bpm * .96, heat: 1,
       mel: song.mel.filter(n => n.b >= best && n.b < best + len).map(n => ({ ...n, b: n.b - best, miss: !got.has(key(n)) })),
       ch: [{ b: 0, c: chordAt(song.ch, best) }, ...song.ch.filter(q => q.b > best && q.b < best + len).map(q => ({ ...q, b: q.b - best }))],
     };

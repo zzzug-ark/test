@@ -12,9 +12,9 @@ const TIER = 104, KW = 72;                       // 한 층의 높이, 흰 건�
    pit/span/solid 위층 아래 구멍 비율·이어지는 수·디딤 건반 수     miss 위층에 못 올라갔을 때 첫 구멍까지의 여유
    two 두 번 들려줘야 하는 친구     dash 달려오는 친구     pair 둘씩 선 친구     bossT 대장 기분을 다 풀려면 완벽하게 연주해야 하는 시간     hit 다치면 기분이 내려가는 정도 */
 const LEVELS = [
-  { name: '쉬움', hp: 5, tempo: .88, run: 285, tol: 46, up: [.44, .95], land: .185, hop: 1.1, move: 0, enter: 1, leave: .6, rest: 2.1, clear: .8, pit: .35, span: 2, solid: 3, miss: .9, two: 0, dash: 0, pair: 0, inv: 2.1, fever: 60, slip: 0, bossT: 14, bossRest: 3, hit: 0 },
-  { name: '보통', hp: 4, tempo: 1, run: 340, tol: 42, up: [.34, .68], land: .14, hop: .9, move: .3, enter: .54, leave: .38, rest: .85, clear: .62, pit: .75, span: 4, solid: 3, miss: .5, two: .28, dash: .4, pair: .5, inv: 1.5, fever: 90, slip: 1, bossT: 22, bossRest: 1.8, hit: 3 },
-  { name: '어려움', hp: 3, tempo: 1, run: 385, tol: 40, up: [.28, .55], land: .09, hop: .78, move: .45, enter: .44, leave: .3, rest: .68, clear: .54, pit: .9, span: 5, solid: 3, miss: .34, two: .4, dash: .55, pair: .7, inv: 1.2, fever: 120, slip: 2, bossT: 28, bossRest: 1.35, hit: 6 },
+  { name: '쉬움', hp: 5, tempo: .88, run: 285, tol: 46, up: [.44, .95], land: .185, hop: 1.1, move: 0, enter: 1, leave: .6, rest: 2.1, clear: .8, pit: .35, span: 2, solid: 3, miss: .9, two: 0, dash: 0, pair: 0, inv: 2.1, fever: 60, slip: 0, bossT: 25, bossRest: 3, hit: 0 },
+  { name: '보통', hp: 4, tempo: 1, run: 340, tol: 42, up: [.34, .68], land: .14, hop: .9, move: .3, enter: .54, leave: .38, rest: .85, clear: .62, pit: .75, span: 4, solid: 3, miss: .5, two: .28, dash: .4, pair: .5, inv: 1.5, fever: 90, slip: 1, bossT: 40, bossRest: 1.8, hit: 3 },
+  { name: '어려움', hp: 3, tempo: 1, run: 385, tol: 40, up: [.28, .55], land: .09, hop: .78, move: .45, enter: .44, leave: .3, rest: .68, clear: .54, pit: .9, span: 5, solid: 3, miss: .34, two: .4, dash: .55, pair: .7, inv: 1.2, fever: 120, slip: 2, bossT: 50, bossRest: 1.35, hit: 6 },
 ];
 const GRAV = 2100, DROP = 240;                            // 떨어지는 힘, 위 칸 끝에서 걸어 내려올 때의 첫 속도
 const FALL = h => (Math.sqrt(DROP * DROP + 2 * GRAV * h) - DROP) / GRAV;   // 높이 h를 걸어 내려오는 시간

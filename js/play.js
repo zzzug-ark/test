@@ -50,8 +50,8 @@ function keyIcon(c, x, y, s, k, on) {
 }
 
 const Play = (() => {
-  const JUMP = 725, FLAP = 665, GLIDE = .7, FEVER = 6;   // 한 번 뛰면 꼭 한 칸(125), 공중에서 한 번 더 뛰면 두 칸
-  let L, V, P1, B, beat, x, speed, camX, W, S, shots, bad, pops, dawn, held, shake, costume, wonT, bps, slow, keyGlow, hintNow, lv, gloom = 0, flash = null, comboT = 0;
+  const JUMP = 725, FLAP = 665, GLIDE = .7, FEVER = 8;   // 한 번 뛰면 꼭 한 칸(125), 공중에서 한 번 더 뛰면 두 칸
+  let L, V, P1, B, beat, x, speed, camX, W, S, shots, bad, pops, dawn, held, shake, costume, wonT, bps, slow, keyGlow, hintNow, lv, gloom = 0, flash = null, comboT = 0, cheer = null, lost = null;
 
   /* ---------- 시작 / 이어하기 ---------- */
   function start(idx, o) {
@@ -61,15 +61,15 @@ const Play = (() => {
   }
   function begin(at, bossAgain) {
     beat = at + .001; slow = 0; bps = L.bpsAt(beat); dawn = 0; wonT = 0;
-    P1 = { y: GY, vy: 0, ground: true, flaps: 1, coy: 0, buf: 0, glide: 0, bat: 0, inv: at ? 1.6 : 0, hp: V.hp, max: V.hp, charge: 0, atk: 0, cool: 0, ph: 0, mood: 'open', moodT: 0, mode: 'run', modeT: 0, gauge: P1 && at ? P1.gauge * .5 : 0 };
+    P1 = { y: GY, vy: 0, ground: true, flaps: 1, coy: 0, buf: 0, glide: 0, bat: 0, inv: at ? 1.6 : 0, hp: V.hp, max: V.hp, charge: 0, atk: 0, cool: 0, ph: 0, mood: 'open', moodT: 0, mode: 'run', modeT: 0, fb: 0, fe: 0, grace: 0, gauge: P1 && at ? P1.gauge * .5 : 0 };
     if (!bossAgain) B = null;
-    flash = null; comboT = 0; if (!B) gloom = 0;
+    flash = null; comboT = 0; cheer = lost = null; if (!B) gloom = 0;
     shots = []; bad = []; pops = []; keyGlow = new Map(); held = { A: 0, B: 0 }; shake = 0; hintNow = null; Fx.list = [];
     if (B) { Music.start(L.dark, { introBeats: L.bossAt, at: beat, loop: true }); Music.heat = B.half; } else Music.start(L.def.song, { introBeats: L.intro, at: beat });
     x = beat * L.ppb;
   }
   function retry() {                       // 쉬고 나서 이어 달리기: 지나온 기록은 그대로
-    S.rests++; S.combo = 0;
+    S.rests++; dropCombo();
     if (B) { begin(beat + .5, true); for (const n of L.notes) if (n.x < x + 60 && !n.got) n.got = 2; B.state = 'fight'; B.mood *= .7; while (B.si < L.slots.length && L.slots[B.si].b < beat + 2.5 * bps) B.si++; return; }
     const b0 = L.checks[S.cp]; L = buildLevel(L.idx, lv);
     for (const n of L.notes) if (n.b < b0) n.got = 2;
@@ -136,29 +136,59 @@ const Play = (() => {
   }
   function hurt(force) {
     if (!force && (P1.inv > 0 || P1.mode !== 'run') || (B && B.state === 'won')) return;
-    P1.hp--; P1.inv = V.inv; P1.mood = 'hurt'; P1.moodT = .8; P1.charge = 0; P1.gauge = Math.max(0, P1.gauge - 12); S.combo = 0; shake = calm ? 0 : .5; flash = { col: '235,40,70', t: .5, d: .5 };
+    P1.hp--; P1.inv = V.inv; P1.mood = 'hurt'; P1.moodT = .8; P1.charge = 0; if (P1.gauge < V.fever) P1.gauge = Math.max(0, P1.gauge - 12); dropCombo(); shake = calm ? 0 : .5; flash = { col: '235,40,70', t: .5, d: .5 };
     Snd.fx.hurt(); Fx.pow(x + 64, P1.y - 124, '아야!', '#e8364f', 42, { vx: speed * .8, vy: -40, life: .8 }); Fx.ring(x, P1.y - 40, '#ff4d5e', 110, { vx: speed }); Fx.burst('star', x, P1.y - 50, 10, ['#ffd24a', '#fff'], 260); Fx.burst('ray', x, P1.y - 44, 10, '#ff6b6b', 340, { g: 0, life: .3, vr: 0 });
     for (const side of [-1, 1]) Fx.add({ kind: 'half', side, x: camX + 32 + P1.hp * 38, y: 32, vx: speed + side * 70, vy: -60, g: 620, vr: side * 4, s: 1.5, col: '#ff5470', life: .9 });      // 쪼개진 하트
     if (B && B.state === 'fight') B.mood = Math.max(0, B.mood - (S.rests > 2 ? 0 : V.hit));   // 여러 번 쉬었으면 봐준다
     if (P1.hp <= 0) Game.rest();
   }
+  /* ---------- 피아노 타임 ----------
+     게이지가 차면 다음 마디의 첫 박에 맞춰 피아노를 타고, 그동안 음표는 저절로 모이며 반주는 피아노·현·합창·북이 모두 나온다.
+     내리는 때도 미리 정한다: 마디가 끝나고, 다음 음표가 있는 칸의 건반 위이고, 바로 앞에 장애물이 없는 자리 */
+  function landing(b) {
+    const X = b * L.ppb, v = L.ppb * L.bpsAt(b), n = L.notes.find(n => n.x > X - 5), t = n ? n.t : 0, to = Math.max(n ? Math.min(n.x, X + v * .9) : 0, X + v * .35);
+    const floor = t ? L.plats.some(q => q.t === t && q.x <= X - 16 && q.x + q.w >= to) : (() => { for (let q = X - 20; q <= to + 20; q += 30) if (!L.solid(q)) return false; return true; })();
+    return floor && ![...L.foes, ...L.thorns, ...L.slots].some(q => (q.x0 ?? q.x) > X - 30 && (q.x0 ?? q.x) < X + v * .9) ? { b, t } : null;
+  }
+  function planFever() {
+    const p = P1, bar = L.def.song.bar, up = b => L.intro + Math.ceil((b - L.intro) / bar - 1e-6) * bar, fb = up(Math.max(beat + .55 * bps, B ? L.bossAt : 0)), v = L.bpsAt(fb), last = B ? 1e9 : L.endBeat - bar;
+    const want = Math.min(fb + Math.max(2, Math.round(FEVER * v / bar / 2) * 2) * bar, last); if ((want - fb) / v < 4) return;      // 곡이 곧 끝나면 아껴 두었다가 대장전에서 탄다
+    if (B) L.extend((want + 5 * bar) * L.ppb);
+    const spots = []; for (let b = Math.ceil((fb + 4.5 * v) * 2) / 2; b <= Math.min(last, want + 3 * bar); b += .5) spots.push([Math.abs(b - want) + ((b - fb) % bar ? bar * .75 : 0), b]);
+    let end = null; for (const [, b] of spots.sort((a, b) => a[0] - b[0])) if ((end = landing(b))) break;      // 되도록 마디 끝에서
+    p.fb = fb; p.fe = end ? end.b : want; p.ft = end ? end.t : 0; Music.grand(fb, p.fe);
+    if (Snd.ok()) Snd.fx.swell(Music.timeAt(fb, beat, bps), Music.tones(fb, 48, 15));
+  }
   function fever() {
-    P1.mode = 'fever'; P1.modeT = FEVER; P1.gauge = 0; P1.vy = -160; P1.y = Math.min(P1.y, GY - 60); Snd.fx.fever();
-    say('피아노 타임!', x + 150, 210, '#ffdc4a', 54, 1.3); Fx.burst('star', x, P1.y - 30, 14, NOTE_COLORS, 260);
+    const p = P1; p.mode = 'fever'; p.gauge = 0; p.vy = -160; p.y = Math.min(p.y, GY - 60); p.charge = 0; flash = { col: '255,214,90', t: .7, d: .7 };
+    say('피아노 타임!', camX + Math.max(W * .5, 470), 256, '#ffdc4a', 58, 1.3); Fx.burst('star', x, p.y - 30, 18, NOTE_COLORS, 300); Fx.ring(x, p.y - 40, '#ffdc4a', 190, { vx: speed, life: .55 }); Fx.ring(x, p.y - 40, '#fff', 130, { vx: speed, life: .45 });
+  }
+  function feverEnd() {
+    const p = P1; p.mode = 'run'; p.fb = 0; p.vy = 0; p.inv = Math.max(p.inv, 1.2); p.flaps = 1; p.ground = false; p.on = null; p.glide = 0; p.grace = .6; p.coy = 0; p.buf = 0;
+    if (Snd.ok()) Snd.fx.feverEnd(Music.tones(beat, 60, 7)); Fx.burst('star', x, p.y, 12, '#c9a6ff', 220);
+  }
+  const auto = () => P1.mode === 'fever' || P1.grace > 0;       // 음표가 저절로 모이는 동안
+
+  /* ---------- 연속 음표 ---------- */
+  const CHEER = [[5, '좋아!'], [10, '멋져!'], [20, '대단해!'], [30, '신난다!'], [40, '굉장해!'], [50, '환상적이야!'], [70, '최고야!'], [100, '브라보!'], [150, '천재 피아니스트!'], [200, '전설이야!']];
+  function dropCombo() { if (S.combo >= 5) lost = { n: S.combo, t: 0 }; S.combo = 0; cheer = null; }
+  function addCombo() {
+    S.combo++; S.best = Math.max(S.best, S.combo); comboT = .25; lost = null; const n = S.combo, w = CHEER.find(q => q[0] === n) || (n > 200 && n % 50 === 0 ? [n, '브라보!'] : null); if (!w) return;
+    cheer = { s: w[1], t: 0 }; const X = camX + comboX() - 60, Y = comboY(); Snd.fx.combo(Music.tones(beat, 84, 4));
+    Fx.ring(X, Y, '#ffdc4a', 100, { vx: speed, life: .45 }); for (let i = 0; i < (calm ? 4 : 12); i++) { const a = i / 12 * TAU; Fx.add({ kind: 'star', x: X, y: Y, vx: speed + cos(a) * 190, vy: sin(a) * 150, g: 120, col: NOTE_COLORS[i], s: .8, life: .6, vr: 6 }); }
   }
   function getNote(n) {                    // 여기서만 가락이 울린다
-    n.got = 1; S.combo++; S.best = Math.max(S.best, S.combo); comboT = .25;
+    n.got = 1; addCombo();
     if (n.main) { S.notes++; S.seen++; S.noteLog.push(n.i); }
     if (P1.mode !== 'fever') P1.gauge++;
-    const sad = B && B.state === 'fight';
-    if (Snd.ok()) { const at = Music.timeAt(n.b, beat, bps), d = Math.max(.22, n.d / bps); sad ? Snd.I.gloom(n.m, at, d, B.mood / B.max) : Snd.I.lead(n.m, at, d); Snd.fx.pick(n.m, at, S.combo); }
+    const sad = B && B.state === 'fight', big = P1.mode === 'fever';
+    if (Snd.ok()) { const at = Music.timeAt(n.b, beat, bps), d = Math.max(.22, n.d / bps); big ? Snd.I.grand(n.m, at, d) : sad ? Snd.I.gloom(n.m, at, d, B.mood / B.max) : Snd.I.lead(n.m, at, d); Snd.fx.pick(n.m, at, S.combo); }
     const on = n.t && L.plats.find(q => q.t === n.t && n.x > q.x - 20 && n.x < q.x + q.w + 20);
     if (on) { on.glow = 1; on.pc = n.pc; on.dip = 1; } else if (!n.t) keyGlow.set(Math.floor(n.x / L.keyW), { t: 1.3, pc: n.pc, name: 1 });
-    pops.push({ x: n.x, y: GY - n.h - 34, pc: n.pc, t: 0 });
-    const X = n.x, Y = GY - n.h, col = NOTE_COLORS[n.pc];
+    pops.push({ x: n.x, y: (auto() ? P1.y - 50 : GY - n.h) - 34, pc: n.pc, t: 0 });
+    const X = n.x, Y = auto() ? P1.y - 44 : GY - n.h, col = NOTE_COLORS[n.pc];
     Fx.ring(X, Y, col, 46 + Math.min(34, S.combo), { vx: speed * .25 }); Fx.burst('ray', X, Y, 7, [col, '#fff'], 260, { g: 0, life: .26 }); Fx.burst('star', X, Y, S.combo >= 20 ? 4 : 2, [col, '#ffe04a'], 170, { s: .62 });
     if (sad) { Fx.add({ kind: 'note', x0: X, y0: Y, x: X, y: Y, pc: n.pc, s: .95, life: .5, home: () => [bossX() - 20, GY - B.h - 90] }); bossHit(1, bossX() - 30, GY - B.h - 90, 1); }      // 먹은 음이 대장에게 날아간다
-    if (S.combo === 20 || S.combo === 50 || S.combo % 100 === 0) say({ 20: '좋아요!', 50: '멋져요!' }[S.combo] || '브라보!', x + 130, 150, '#ffdc4a', 46, 1.1);
   }
   const rate = () => S.seen ? Math.floor(S.notes / S.seen * 100) : 100;
 
@@ -215,7 +245,7 @@ const Play = (() => {
     if (!(B && B.state === 'won')) L.extend(camX + W * 2.5);
     if (B) bossUpdate(dt);
     gloom = lerp(gloom, B && B.state !== 'won' ? 1 - .5 * B.mood / B.max : 0, 1 - Math.exp(-dt * (B && B.state === 'won' ? 2.5 : 1.6)));
-    if (flash && (flash.t -= dt) <= 0) flash = null; comboT = Math.max(0, comboT - dt);
+    if (flash && (flash.t -= dt) <= 0) flash = null; comboT = Math.max(0, comboT - dt); if (cheer) cheer.t += dt; if (lost && (lost.t += dt) > .9) lost = null;
     dawn = L.idx === 8 ? (B && B.state === 'won' ? Math.max(0, dawn - dt * .35) : B ? Math.max(dawn, .75) : pr * .75) : 0;
     shake = Math.max(0, shake - dt);
 
@@ -224,9 +254,10 @@ const Play = (() => {
     if ((p.moodT -= dt) <= 0) p.mood = 'open';
     if (held.B && p.charge > 0) { const o = p.charge; p.charge += dt; if (o < .6 && p.charge >= .6) Snd.fx.charged(); }
     if (p.mode === 'fever') {
-      p.buf = 0; p.vy = clamp(p.vy + (held.A ? -1700 : 1250) * dt, -360, 360); p.y += p.vy * dt;
-      if (p.y < 150) { p.y = 150; p.vy = Math.max(0, p.vy); } if (p.y > GY - 34) { p.y = GY - 34; p.vy = Math.min(0, p.vy); }
-      if (p.modeT <= 0) { p.mode = 'run'; p.vy = -200; p.inv = 1.2; p.flaps = 1; p.ground = false; p.glide = 0; Snd.fx.feverEnd(); Fx.burst('star', x, p.y, 10, '#c9a6ff', 220); }
+      const left = (p.fe - beat) / bps, n = L.notes.find(n => n.x > x + 60), down = left < .8, ty = down ? GY - p.ft * TIER - 16 : n ? GY - n.h + 10 : GY - 150; p.modeT = left; p.buf = 0;
+      if (held.A && !down) p.vy = Math.max(p.vy - 1700 * dt, -360); else p.vy = lerp(p.vy, clamp((ty - p.y) * 5, -330, 330), 1 - Math.exp(-dt * (down ? 14 : 7)));       // 누르면 위로, 놓으면 가락을 따라 오르내린다
+      p.y = clamp(p.y + p.vy * dt, 196, GY - 10);
+      if (left <= 0) feverEnd();
     } else if (p.mode === 'carry') {       // 아기 박쥐가 바닥까지만 데려다준다. 위 칸은 스스로 뛰어서!
       p.y = lerp(p.y, GY - 44, 1 - Math.exp(-dt * 9)); p.vy = 0; p.buf = 0;
       if (p.modeT < 0 && L.solid(x - 24) && L.solid(x + 34)) { p.mode = 'run'; p.flaps = 1; p.ground = false; p.glide = 0; p.coy = .5; }   // 내려 주자마자 눌러도 제대로 뛴다
@@ -241,8 +272,10 @@ const Play = (() => {
         p.mode = 'carry'; p.modeT = .45; p.inv = V.inv + .4; say('구해 줄게!', x + 150, GY - 250, '#e2ccff', 30, 1.1);
       }
     }
+    p.grace = p.ground ? Math.min(p.grace, .06) - dt : p.grace - dt;
     p.ph += dt * (slow && L.idx === 8 ? 9 : 16); p.gauge = Math.min(p.gauge, V.fever);
-    if (p.gauge >= V.fever && p.mode === 'run' && (B ? B.state === 'fight' : L.endBeat - beat > 8 * bps)) fever();
+    if (p.gauge >= V.fever && !p.fb && p.mode === 'run' && !slow && (!B || B.state === 'fight')) planFever();
+    if (p.fb && p.mode !== 'fever' && (slow || beat >= p.fb)) { if (p.mode === 'run' && !slow) fever(); else { p.fb = 0; Music.grand(1e9, 0); } }
     for (const [k, g] of keyGlow) if ((g.t -= dt * 1.7) <= 0) keyGlow.delete(k);
     for (const q of L.plats) { if (q.dip) q.dip = Math.max(0, q.dip - dt * 5); if (q.glow) q.glow = Math.max(0, q.glow - dt * 2.4); }
     const fev = p.mode === 'fever', cy = p.y - (fev ? 30 : 40);
@@ -250,9 +283,9 @@ const Play = (() => {
     /* 음표: 같은 층에 있어야 먹을 수 있고, 먹으면 박자에 맞춰 그 음이 난다 */
     if (slow) L.notes = [];
     for (const n of L.notes) {
-      if (n.x < x - 25) { if (!n.got) { n.got = 3; if (n.main) { S.combo = 0; S.seen++; } p.gauge = Math.max(0, p.gauge - V.slip); } continue; }
+      if (n.x < x - 25) { if (!n.got) { n.got = 3; if (n.main) S.seen++; if (n.x > L.ppb * L.intro - 50) dropCombo(); if (p.gauge < V.fever) p.gauge = Math.max(0, p.gauge - V.slip); } continue; }
       if (n.x > x + 40) break;
-      if (!n.got && p.mode !== 'carry' && n.x - x < 24 && (fev ? Math.abs(GY - n.h - cy) < 56 : inTier(p, n, V.tol))) getNote(n);
+      if (!n.got && p.mode !== 'carry' && n.x - x < 24 && (auto() || inTier(p, n, V.tol))) getNote(n);
     }
     for (const q of L.items) if (!q.got && Math.abs(q.x - x) < 40 && p.mode !== 'carry' && Math.abs(GY - q.h - cy) < (fev ? 90 : 56)) {
       q.got = 1; const X = q.x, Y = GY - q.h;
@@ -357,8 +390,11 @@ const Play = (() => {
     const p = P1, o = { t, ph: p.ph, vy: p.vy, atk: p.atk, mood: p.mood === 'open' && (S.combo > 30 || held.B) ? 'happy' : p.mood, cos: costume, air: !p.ground, glow: p.charge > .15 ? Math.min(1, p.charge / .6) : 0 };
     if (p.inv > 0 && p.mode === 'run' && Math.floor(t * 14) % 2 && p.moodT <= 0) c.globalAlpha = .45;
     if (p.mode === 'fever') {
+      const fr = [...new Set([...S.friends.values(), 'ghost', 'garlic', 'mouse'])].slice(0, W < 800 ? 2 : 3), sing = comboT > .05;      // 친구들이 무지개 오선을 타고 따라오며 노래한다
+      c.globalAlpha = .26; for (let i = 0; i < 9; i++) { const a = t * .5 + i * TAU / 9; c.fillStyle = i % 3 ? '#fff3b0' : '#ffd24a'; c.beginPath(); c.moveTo(x, p.y - 44); c.lineTo(x + cos(a) * 330, p.y - 44 + sin(a) * 330); c.lineTo(x + cos(a + .24) * 330, p.y - 44 + sin(a + .24) * 330); c.fill(); } c.globalAlpha = 1;
       for (let i = 0; i < 5; i++) { c.strokeStyle = NOTE_COLORS[[0, 3, 5, 8, 10][i]]; c.lineWidth = 6; c.lineCap = 'round'; c.beginPath(); for (let k = 0; k < 12; k++) c[k ? 'lineTo' : 'moveTo'](x - 60 - k * 24, p.y - 52 + i * 11 + sin(t * 8 - k * .55) * k * 1.6); c.stroke(); }
-      if (p.modeT < 1.5 && Math.floor(t * 10) % 2) c.globalAlpha = .6;
+      fr.forEach((n, i) => at(c, x - 112 - i * 50, p.y - 6 + sin(t * 8 - (52 + i * 50) / 24 * .55) * 10 - (sing ? 8 : 0), .66, c => Art[n](c, t, sing ? 'sing' : 'happy', i), sin(t * 6 + i) * .12));
+      if (p.modeT < 1 && Math.floor(t * 10) % 2) c.globalAlpha = .7;
       at(c, x, p.y - 4, 1.05, c => { Art.piano(c, t, { play: 0 }); }, clamp(p.vy / 1600, -.2, .2)); at(c, x + 14, p.y - 42, .95, c => Art.dore(c, { ...o, ph: 0, run: 0, air: 0, mood: 'happy', atk: (beat * 2 % 1) < .4 ? .8 : 0 }));
     } else if (p.mode === 'carry') {
       for (const d of [-1, 1]) { c.strokeStyle = OL; c.lineWidth = 2.6; c.beginPath(); c.moveTo(x + d * 24, p.y - 118); c.lineTo(x + d * 10, p.y - 76); c.stroke(); at(c, x + d * 26, p.y - 128, 1.15, c => Art.tinyBat(c, t, d > 0 ? '#e58fb0' : '#8fb4e8', d)); }
@@ -371,9 +407,9 @@ const Play = (() => {
     const p = P1, song = L.def.song;
     for (let i = 0; i < p.max; i++) { const on = i < p.hp; heart(c, 32 + i * 38, 32, on && p.hp === 1 ? 1.35 + sin(t * 9) * .12 : 1.32, on ? '#ff5470' : 'rgba(42,26,58,.45)', 3.4); if (on) { c.fillStyle = 'rgba(255,255,255,.7)'; c.beginPath(); c.ellipse(26 + i * 38, 26, 4, 2.6, -.6, 0, TAU); c.fill(); } }
     // 피버 게이지: 음표를 모으면 색이 차오르는 작은 건반
-    const n = 14, kw = 14.5, gx = 16, gy = 58, f = p.mode === 'fever' ? p.modeT / FEVER * n : p.gauge / V.fever * n;
+    const n = 14, kw = 14.5, gx = 16, gy = 58, f = p.mode === 'fever' ? (p.fe - beat) / (p.fe - p.fb) * n : p.gauge / V.fever * n, full = p.gauge >= V.fever && t % .24 < .12;
     P(c, '#6b4a9c', c => rr(c, gx - 4, gy - 4, n * kw + 8, 32, 8), 3.4);
-    for (let i = 0; i < n; i++) { c.fillStyle = i < f ? NOTE_COLORS[[0, 2, 4, 5, 7, 9, 11][i % 7]] : '#fffaf0'; c.beginPath(); rr(c, gx + i * kw + .8, gy, kw - 1.6, 24, [2, 2, 4, 4]); c.fill(); }
+    for (let i = 0; i < n; i++) { c.fillStyle = full ? '#ffe04a' : i < f ? NOTE_COLORS[[0, 2, 4, 5, 7, 9, 11][i % 7]] : '#fffaf0'; c.beginPath(); rr(c, gx + i * kw + .8, gy, kw - 1.6, 24, [2, 2, 4, 4]); c.fill(); }
     c.fillStyle = OL; for (let i = 0; i < n - 1; i++) if (i % 7 !== 2 && i % 7 !== 6) c.fillRect(gx + (i + 1) * kw - 3.6, gy, 7.2, 13);
     const w = Math.min(300, W - 480), cx = W / 2 + 20, x0 = cx - w / 2, pct = rate();
     if (!B) {                              // 가운데: 오선 악보 위의 진행 표시
@@ -391,9 +427,25 @@ const Play = (() => {
     drawNote(c, x0 + 12, 76, 4, .62); txt(c, `멜로디 ${pct}%`, x0 + 34, 74, 24, pct >= 92 ? '#ffdc4a' : pct >= 50 ? '#fffaf0' : '#ffb3a8', { align: 'left' });
     [0, 1, 2].forEach(i => { c.globalAlpha = S.clefs[i] ? 1 : .4; clef(c, x0 + 196 + i * 22, 74, .5, S.clefs[i] ? '#ffd24a' : '#cbb8dd'); c.globalAlpha = 1; });
   }
-  function combo(c) {                      // 이어서 먹은 음표 수
-    if (S.combo < 5) return; const s = 1 + comboT * 1.1, X = W - 22, col = S.combo >= 50 ? '#ff9f3d' : S.combo >= 20 ? '#ffdc4a' : '#fffaf0';
-    c.save(); c.translate(X, 98); c.scale(s, s); txt(c, `${S.combo}음 연속!`, 0, 0, 29, col, { align: 'right' }); c.restore();
+  /* 오른쪽 위: 몇 combo인지, 응원하는 아기 박쥐와 말풍선 */
+  const comboY = () => hintNow ? 196 : 122, comboX = () => W - 24 - (B ? ease(clamp(B.t * 1.5, 0, 1)) * (W * .4 - 24) : 0);      // 대장이 오른쪽에서 말할 때는 가운데로 비켜 준다
+  function comboText(c, n, X, Y, s, col, r = 0) {
+    c.save(); c.translate(X, Y); c.rotate(r); c.scale(s, s); c.font = '30px Jua, sans-serif'; const w = c.measureText('combo').width;
+    txt(c, 'combo', 0, 5, 30, col, { align: 'right', sw: 8 }); txt(c, n, -w - 9, 0, 50, col, { align: 'right', sw: 11 }); c.font = '50px Jua, sans-serif'; const all = w + 9 + c.measureText(n).width; c.restore(); return all;
+  }
+  function combo(c, t) {
+    const X = comboX(), Y = comboY(), n = S.combo;
+    if (lost) { const k = lost.t / .9; c.globalAlpha = 1 - k * k; comboText(c, lost.n, X, Y + k * k * 90, 1 - k * .2, '#a99bb8', k * .3); c.globalAlpha = 1; if (k < .8) balloonSay(c, '앗!', X - 168, Y, Math.min(1, k * 8)); return; }
+    if (n < 3) return;
+    const lvl = n >= 100 ? 4 : n >= 50 ? 3 : n >= 20 ? 2 : n >= 10 ? 1 : 0, col = lvl === 4 ? NOTE_COLORS[Math.floor(t * 12) % 12] : ['#fffaf0', '#ffdc4a', '#ffb03a', '#ff86b4'][lvl], s = 1 + comboT * 1.3;
+    if (lvl) { const cx = X - 74, g = c.createRadialGradient(cx, Y, 10, cx, Y, 96 + comboT * 90); g.addColorStop(0, `rgba(255,214,90,${.2 + lvl * .07})`); g.addColorStop(1, 'rgba(255,214,90,0)'); c.fillStyle = g; c.fillRect(cx - 130, Y - 110, 260, 220); for (let i = 0; i < lvl * 2; i++) { const a = t * 1.8 + i * TAU / (lvl * 2); star(c, cx + cos(a) * 88, Y + sin(a) * 31, 5.5 + comboT * 12, NOTE_COLORS[(i * 5) % 12], 2, a * 2); } }
+    const w = comboText(c, n, X, Y, s, col, -.035), bx = X - w * s - 34;
+    at(c, bx, Y + 4 - comboT * 50 + sin(t * 6) * 3, .95, c => Art.tinyBat(c, t, '#a27be0'), sin(t * 6) * .1);
+    if (cheer && cheer.t < 2) balloonSay(c, cheer.s, bx - 30, Y - 4, Math.min(1, cheer.t * 9) * (1 + Math.max(0, .22 - cheer.t) * 1.6) * Math.min(1, (2 - cheer.t) * 7));
+  }
+  function balloonSay(c, s, X, Y, k) {     // 오른쪽에 꼬리가 달린 작은 말풍선
+    if (k <= .02) return; c.font = '24px Jua, sans-serif'; const w = c.measureText(s).width + 30;
+    c.save(); c.translate(X, Y); c.scale(k, k); P(c, '#fffaf0', c => { rr(c, -w - 12, -21, w, 42, 17); }, 3.4); P(c, '#fffaf0', c => { c.moveTo(-15, -8); c.lineTo(5, 2); c.lineTo(-15, 9); }, 3.4); c.fillStyle = '#fffaf0'; c.fillRect(-22, -8, 9, 17); txt(c, s, -w / 2 - 12, 1, 24, '#8a3f74', { sw: 0 }); c.restore();
   }
   function gloomy(c, t) {                  // 범인이 나타나면 밤이 짙어지고 비가 내린다
     const g = c.createLinearGradient(0, 0, 0, GY + 60); g.addColorStop(0, `rgba(14,8,40,${.86 * gloom})`); g.addColorStop(1, `rgba(34,22,74,${.5 * gloom})`); c.fillStyle = g; c.fillRect(0, 0, W, H);
@@ -430,7 +482,9 @@ const Play = (() => {
     for (const q of L.plats) if (q.x < camX + W + 60 && q.x + q.w > camX - 60) plat(c, q, t);   // 긴 건반은 왼쪽 끝이 화면 밖이어도 그린다
     for (const q of L.thorns) if (vis(q.x)) at(c, q.x, GY - q.h, q.bloom ? 1 + sin(q.bloom * Math.PI) * .35 : 1, c => Art.thorn(c, t, L.def.world, q.bloom));
     for (const q of L.items) if (!q.got && vis(q.x)) { const y = GY - q.h + sin(t * 4 + q.x) * 6; c.fillStyle = 'rgba(255,240,180,.28)'; c.beginPath(); c.arc(q.x, y, 38 + sin(t * 5) * 4, 0, TAU); c.fill(); q.kind === 'clef' ? clef(c, q.x, y, 1.05) : juice(c, q.x, y, 1.1); }
-    for (const n of L.notes) { if (n.got || n.x < camX - 40) continue; if (n.x > camX + W + 40) break; if (gloom > .1) { c.fillStyle = `rgba(255,246,214,${.34 * gloom})`; c.beginPath(); c.arc(n.x, GY - n.h, 30 * n.s, 0, TAU); c.fill(); } drawNote(c, n.x - 2, GY - n.h + 8 + sin(t * 5 + n.x * .02) * 3, n.pc, n.s * (1 + Math.max(0, .25 - (beat % 1)) * .3)); }
+    for (const n of L.notes) { if (n.got || n.x < camX - 40) continue; if (n.x > camX + W + 40) break; if (gloom > .1) { c.fillStyle = `rgba(255,246,214,${.34 * gloom})`; c.beginPath(); c.arc(n.x, GY - n.h, 30 * n.s, 0, TAU); c.fill(); } let Y = GY - n.h + 8 + sin(t * 5 + n.x * .02) * 3, sc = n.s * (1 + Math.max(0, .25 - (beat % 1)) * .3);
+      if (auto() && n.x - x < 340) { const k = ease(clamp(1 - (n.x - x) / 340, 0, 1)); for (let i = 3; i > 0; i--) { c.globalAlpha = .34 - i * .08; c.fillStyle = NOTE_COLORS[n.pc]; c.beginPath(); c.arc(n.x + i * 15 * k, lerp(Y, P1.y - 38, k * (1 - i * .09)), (11 - i * 2) * n.s, 0, TAU); c.fill(); } c.globalAlpha = 1; Y = lerp(Y, P1.y - 36, k); sc *= 1 + k * .25; }      // 피아노로 빨려 들어온다
+      drawNote(c, n.x - 2, Y, n.pc, sc); }
     if (B) { const X = bossX(), y = GY - B.h, m = B.state === 'won' ? (L.idx === 8 ? 'sleep' : 'happy') : B.half ? 'open' : 'grumpy', s = 1 + B.flash * .6 + B.toss * .5 + (B.tele > 0 ? sin(t * 40) * .03 : 0); c.fillStyle = 'rgba(40,10,50,.25)'; c.beginPath(); c.ellipse(X, GY + 4, 70 - B.h * .3, 9, 0, 0, TAU); c.fill(); at(c, X, y, s, c => Art[B.d.art](c, t, m), B.state === 'won' ? (L.idx < 8 ? sin(t * 6) * .1 : 0) : -B.toss * .5); LW = 3.4; if (B.tele > 0) txt(c, '!', X - 92, y - 130, 74, '#ffdc4a'); if (m === 'sleep') Scenes.zzz(c, X + 70, y - 150, t); }
     for (const f of L.foes) if (vis(f.x)) foe(c, f, t);
     for (const q of bad) badThing(c, q, t);
@@ -441,7 +495,7 @@ const Play = (() => {
     if (B && B.say) bubble(c, B.say.s, bossX(), Math.max(150, GY - B.h - 190), Math.min(bossX() - 20, camX + W - 60));
     c.restore();
     if (P1.mode === 'fever' && !calm) { const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, 'rgba(255,200,90,.2)'); g.addColorStop(.3, 'rgba(255,200,90,0)'); c.fillStyle = g; c.fillRect(0, 0, W, H); }
-    screenFlash(c); hud(c, t); combo(c); hint(c, t); banner(c); culprit(c);
+    screenFlash(c); hud(c, t); combo(c, t); hint(c, t); banner(c); culprit(c);
   }
 
   return {
